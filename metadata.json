@@ -1,0 +1,6 @@
+{
+  "name": "বন্ধু মহল আস্থা সমিতি",
+  "description": "Bondhu Mohol Astha Somiti — Cooperative Society Management App for members, savings, loans, expenses, requests, notices, and financial reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,68 @@
+rules_version = '2';
+
+// Firebase Storage Security Rules for "বন্ধু মহল আস্থা সমিতি"
+// Project ID: gen-lang-client-0960187539
+// Default Bucket: gs://gen-lang-client-0960187539.firebasestorage.app
+// Deploy in Firebase Console -> Build -> Storage -> Rules
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        !('mustChangePassword' in request.auth.token && request.auth.token.mustChangePassword == true) && (
+          ('role' in request.auth.token && request.auth.token.role == 'SUPER_ADMIN') ||
+          (request.auth.token.email != null &&
+            request.auth.token.email_verified == true &&
+            request.auth.token.email.lower() == 'ahadsiren@gmail.com')
+        );
+    }
+
+    function isValidMediaUpload() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 15 * 1024 * 1024 &&
+        request.resource.contentType != null &&
+        (
+          request.resource.contentType.matches('image/(jpeg|jpg|png|webp)') ||
+          request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    // Society Media Gallery (HD Images, Posters, Notices, Events, Official PDFs)
+    match /media_gallery/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow create, update: if isSuperAdmin() && isValidMediaUpload();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Global Announcement Images
+    match /announcement_media/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow create, update: if isSuperAdmin() && isValidMediaUpload();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Society Branding Assets (Logos / Banners)
+    match /society_branding/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow create, update: if isSuperAdmin() && isValidMediaUpload();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Member Profile Photos (Uploaded by Super Admin)
+    match /member_photos/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow create, update: if isSuperAdmin() && isValidMediaUpload();
+      allow delete: if isSuperAdmin();
+    }
+
+    // Default deny for any unknown path
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

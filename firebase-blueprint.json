@@ -1,0 +1,1164 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized Super Admin user record for role-based access control.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the Super Admin." },
+        "username": { "type": "string", "description": "Username of the Super Admin." },
+        "email": { "type": "string", "description": "Optional legacy email address of the Super Admin." },
+        "name": { "type": "string", "description": "Display name of the Super Admin." },
+        "grantedBy": { "type": "string", "description": "UID of admin who granted the permission." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "name", "grantedBy", "createdAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Cooperative society member profile with financial aggregates and status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Linked Firebase Auth UID or empty string for manually added offline members." },
+        "memberCode": { "type": "string", "description": "Unique generated Member ID (e.g., BMAS-1001)." },
+        "name": { "type": "string", "description": "Full name of the member." },
+        "email": { "type": "string", "description": "Email address of the member." },
+        "phone": { "type": "string", "description": "Contact phone number." },
+        "address": { "type": "string", "description": "Residential address." },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "MEMBER"], "description": "User role." },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING", "INACTIVE", "REJECTED"], "description": "Membership status." },
+        "joiningDate": { "type": "string", "description": "ISO date string (YYYY-MM-DD) when member joined." },
+        "totalSavings": { "type": "number", "description": "Cumulative net savings balance in BDT." },
+        "totalLoanTaken": { "type": "number", "description": "Cumulative principal loan disbursed in BDT." },
+        "totalLoanRepaid": { "type": "number", "description": "Cumulative loan repayments in BDT." },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URI." },
+        "normalizedPhone": { "type": "string", "description": "Normalized Bangladesh E.164 phone number (+8801XXXXXXXXX)." },
+        "normalizedEmail": { "type": "string", "description": "Lowercase normalized email address." },
+        "preCreated": { "type": "boolean", "description": "True when account was pre-created by Super Admin before first member sign-in." },
+        "accountLinked": { "type": "boolean", "description": "True once Firebase Auth UID has linked to this member profile." },
+        "commentsDisabled": { "type": "boolean", "description": "True when Super Admin has disabled media gallery commenting for this member." },
+        "username": { "type": "string", "description": "Unique lowercase login username assigned via Trusted Backend." },
+        "mustChangePassword": { "type": "boolean", "description": "True until user updates initial or reset password." },
+        "loginEnabled": { "type": "boolean", "description": "Whether username/password login access is enabled for this account." },
+        "nameEn": { "type": "string", "description": "Optional English full name." },
+        "fatherName": { "type": "string", "description": "Optional father's name." },
+        "motherName": { "type": "string", "description": "Optional mother's name." },
+        "dateOfBirth": { "type": "string", "description": "Optional date of birth." },
+        "gender": { "type": "string", "description": "Optional gender." },
+        "bloodGroup": { "type": "string", "description": "Optional blood group." },
+        "occupation": { "type": "string", "description": "Optional occupation." },
+        "nidNumber": { "type": "string", "description": "Optional NID/Birth Reg number." },
+        "presentAddress": { "type": "string", "description": "Optional present address." },
+        "permanentAddress": { "type": "string", "description": "Optional permanent address." },
+        "areaId": { "type": "string", "description": "Optional referenced /areas/{areaId} ID." },
+        "areaName": { "type": "string", "description": "Optional cached area display name." },
+        "accountNumber": { "type": "string", "description": "Optional society account number." },
+        "admissionFee": { "type": "number", "description": "Optional admission fee collected at joining." },
+        "initialDeposit": { "type": "number", "description": "Optional initial savings deposit." },
+        "notes": { "type": "string", "description": "Optional administrative notes." },
+        "permissions": { "type": "object", "description": "Optional granular sub-permissions map." },
+        "updatedBy": { "type": "string", "description": "Optional last updating admin UID." },
+        "clientMutationId": { "type": "string", "description": "Optional idempotency key for offline sync." },
+        "scheduledSavingsDue": { "type": "number", "description": "Admin-assigned scheduled savings payable due in BDT." },
+        "pendingFineAmount": { "type": "number", "description": "Admin-assigned pending fine amount in BDT." },
+        "fineReason": { "type": "string", "description": "Reason for pending fine." },
+        "specialPayableEnabled": { "type": "boolean", "description": "Whether Admin enabled a special override total payable amount." },
+        "specialPayableAmount": { "type": "number", "description": "Special override payable amount in BDT." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "memberCode", "name", "email", "phone", "address", "role", "status", "joiningDate", "totalSavings", "totalLoanTaken", "totalLoanRepaid", "createdAt", "updatedAt"]
+    },
+    "SavingsTransaction": {
+      "title": "SavingsTransaction",
+      "description": "Member savings deposit or withdrawal ledger record.",
+      "type": "object",
+      "properties": {
+        "transactionCode": { "type": "string", "description": "Unique generated transaction ID." },
+        "memberId": { "type": "string", "description": "Referenced /members/{memberId} document ID." },
+        "memberUserId": { "type": "string", "description": "Linked Firebase UID for scoped member queries." },
+        "memberName": { "type": "string", "description": "Member name snapshot." },
+        "memberCode": { "type": "string", "description": "Member code snapshot." },
+        "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAWAL"], "description": "Transaction direction." },
+        "amount": { "type": "number", "description": "Transaction amount in BDT (> 0)." },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "ROCKET", "BANK"], "description": "Payment channel." },
+        "depositDate": { "type": "string", "description": "Transaction date (YYYY-MM-DD)." },
+        "description": { "type": "string", "description": "Transaction notes." },
+        "recordedBy": { "type": "string", "description": "Admin UID who recorded the transaction." },
+        "recordedByName": { "type": "string", "description": "Admin display name." },
+        "savingsType": { "type": "string", "enum": ["DAILY", "WEEKLY", "MONTHLY"], "description": "Optional savings cadence (daily/weekly/monthly)." },
+        "durationCount": { "type": "integer", "description": "Optional positive integer duration count in the selected unit." },
+        "durationUnit": { "type": "string", "enum": ["DAY", "WEEK", "MONTH"], "description": "Optional duration unit matching savingsType." },
+        "startDate": { "type": "string", "description": "Optional term start date (YYYY-MM-DD)." },
+        "endDate": { "type": "string", "description": "Optional calculated term end date (YYYY-MM-DD)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["transactionCode", "memberId", "memberUserId", "memberName", "memberCode", "type", "amount", "paymentMethod", "depositDate", "description", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "LoanRecord": {
+      "title": "LoanRecord",
+      "description": "Society loan application, approval, disbursement, and repayment summary.",
+      "type": "object",
+      "properties": {
+        "loanCode": { "type": "string", "description": "Unique loan reference ID." },
+        "memberId": { "type": "string", "description": "Referenced /members/{memberId} document ID." },
+        "memberUserId": { "type": "string", "description": "Member Firebase UID for scoped reads." },
+        "memberName": { "type": "string", "description": "Member name snapshot." },
+        "memberCode": { "type": "string", "description": "Member code snapshot." },
+        "principalAmount": { "type": "number", "description": "Loan principal amount in BDT." },
+        "interestRate": { "type": "number", "description": "Annual or flat interest percentage." },
+        "durationMonths": { "type": "integer", "description": "Loan repayment duration in months." },
+        "monthlyInstallment": { "type": "number", "description": "Calculated monthly installment in BDT." },
+        "totalPayable": { "type": "number", "description": "Total payable amount (principal + service charge)." },
+        "paidAmount": { "type": "number", "description": "Total amount repaid so far." },
+        "remainingBalance": { "type": "number", "description": "Remaining unpaid loan balance." },
+        "purpose": { "type": "string", "description": "Purpose of the loan." },
+        "remarks": { "type": "string", "description": "Admin or applicant remarks." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "ACTIVE", "COMPLETED"], "description": "Loan lifecycle status." },
+        "applicationDate": { "type": "string", "description": "Application date (YYYY-MM-DD)." },
+        "approvedBy": { "type": "string", "description": "Optional approving admin UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["loanCode", "memberId", "memberUserId", "memberName", "memberCode", "principalAmount", "interestRate", "durationMonths", "monthlyInstallment", "totalPayable", "paidAmount", "remainingBalance", "purpose", "remarks", "status", "applicationDate", "createdAt", "updatedAt"]
+    },
+    "LoanRepayment": {
+      "title": "LoanRepayment",
+      "description": "Individual loan installment repayment record.",
+      "type": "object",
+      "properties": {
+        "repaymentCode": { "type": "string", "description": "Unique repayment code." },
+        "loanId": { "type": "string", "description": "Referenced /loans/{loanId} document ID." },
+        "memberId": { "type": "string", "description": "Referenced /members/{memberId} document ID." },
+        "memberUserId": { "type": "string", "description": "Member Firebase UID for scoped queries." },
+        "memberName": { "type": "string", "description": "Member name." },
+        "amount": { "type": "number", "description": "Installment payment amount in BDT." },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "ROCKET", "BANK"], "description": "Payment channel." },
+        "paymentDate": { "type": "string", "description": "Payment date (YYYY-MM-DD)." },
+        "remarks": { "type": "string", "description": "Payment notes." },
+        "recordedBy": { "type": "string", "description": "Admin UID who recorded repayment." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
+      },
+      "required": ["repaymentCode", "loanId", "memberId", "memberUserId", "memberName", "amount", "paymentMethod", "paymentDate", "remarks", "recordedBy", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Society operational expense record.",
+      "type": "object",
+      "properties": {
+        "expenseCode": { "type": "string", "description": "Unique expense code." },
+        "category": { "type": "string", "enum": ["OFFICE_RENT", "UTILITIES", "STATIONERY", "TRANSPORT", "EVENT", "SALARY", "MAINTENANCE", "OTHER"], "description": "Expense category." },
+        "amount": { "type": "number", "description": "Expense amount in BDT." },
+        "expenseDate": { "type": "string", "description": "Expense date (YYYY-MM-DD)." },
+        "description": { "type": "string", "description": "Expense details." },
+        "recordedBy": { "type": "string", "description": "Admin UID who recorded the entry." },
+        "recordedByName": { "type": "string", "description": "Admin name." },
+        "entryType": { "type": "string", "enum": ["EXPENSE", "INCOME"], "description": "Optional direction defaulting to EXPENSE." },
+        "source": { "type": "string", "description": "Optional income source or vendor." },
+        "clientMutationId": { "type": "string", "description": "Optional offline idempotency key." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["expenseCode", "category", "amount", "expenseDate", "description", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "MemberRequest": {
+      "title": "MemberRequest",
+      "description": "Member-submitted loan, withdrawal, or general service request.",
+      "type": "object",
+      "properties": {
+        "requestCode": { "type": "string", "description": "Unique request reference." },
+        "memberId": { "type": "string", "description": "Referenced /members/{memberId} document ID." },
+        "memberUserId": { "type": "string", "description": "Member Firebase UID." },
+        "memberName": { "type": "string", "description": "Member name." },
+        "memberCode": { "type": "string", "description": "Member code." },
+        "requestType": { "type": "string", "enum": ["LOAN", "WITHDRAWAL", "OTHER"], "description": "Request category." },
+        "amount": { "type": "number", "description": "Requested amount in BDT (0 for general requests)." },
+        "durationMonths": { "type": "integer", "description": "Requested loan duration in months (0 for non-loan)." },
+        "reason": { "type": "string", "description": "Detailed request reason." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"], "description": "Review status." },
+        "adminComment": { "type": "string", "description": "Reviewer comment." },
+        "reviewedBy": { "type": "string", "description": "Optional reviewing admin UID." },
+        "requestDate": { "type": "string", "description": "Submission date (YYYY-MM-DD)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["requestCode", "memberId", "memberUserId", "memberName", "memberCode", "requestType", "amount", "durationMonths", "reason", "status", "adminComment", "requestDate", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Broadcast announcement or individual member notification.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Notification title." },
+        "message": { "type": "string", "description": "Notification body." },
+        "targetType": { "type": "string", "enum": ["ALL", "MEMBER"], "description": "Broadcast or individual target." },
+        "targetUserId": { "type": "string", "description": "'ALL' for broadcast or specific member Firebase UID." },
+        "targetMemberName": { "type": "string", "description": "Display label for target recipient." },
+        "category": { "type": "string", "enum": ["ANNOUNCEMENT", "REQUEST_UPDATE", "LOAN", "SAVINGS", "FDR", "SAVINGS_PLAN", "FDR_OFFER", "GENERAL"], "description": "Notification category." },
+        "deepLinkType": { "type": "string", "description": "Optional in-app deep link target type." },
+        "deepLinkId": { "type": "string", "description": "Optional in-app deep link target document ID." },
+        "readByUids": { "type": "array", "description": "Bounded list of UIDs who marked this notification as read." },
+        "createdBy": { "type": "string", "description": "Admin UID who sent the notification." },
+        "createdByName": { "type": "string", "description": "Sender name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["title", "message", "targetType", "targetUserId", "targetMemberName", "category", "readByUids", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "SocietyUpdate": {
+      "title": "SocietyUpdate",
+      "description": "Published or draft society news and recent update entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Update headline." },
+        "content": { "type": "string", "description": "Full update body." },
+        "category": { "type": "string", "enum": ["MEETING", "POLICY", "DIVIDEND", "EVENT", "NOTICE"], "description": "Update category." },
+        "published": { "type": "boolean", "description": "Whether visible to members." },
+        "authorId": { "type": "string", "description": "Admin UID who authored the update." },
+        "authorName": { "type": "string", "description": "Author display name." },
+        "imageUrl": { "type": "string", "description": "Optional announcement image URL (Firebase Storage download URL or inline fallback)." },
+        "storagePath": { "type": "string", "description": "Optional Firebase Storage path for cleanup on delete." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["title", "content", "category", "published", "authorId", "authorName", "createdAt", "updatedAt"]
+    },
+    "SocietySettings": {
+      "title": "SocietySettings",
+      "description": "Global cooperative society settings managed exclusively by Super Admin.",
+      "type": "object",
+      "properties": {
+        "societyNameBn": { "type": "string", "description": "Bengali society name." },
+        "societyNameEn": { "type": "string", "description": "English society name." },
+        "logoUri": { "type": "string", "description": "Optional local or remote logo URI." },
+        "contactPhone": { "type": "string", "description": "Society helpline phone." },
+        "contactEmail": { "type": "string", "description": "Society contact email." },
+        "address": { "type": "string", "description": "Office address." },
+        "currencyCode": { "type": "string", "description": "Currency ISO code (BDT)." },
+        "currencySymbol": { "type": "string", "description": "Currency symbol (৳)." },
+        "defaultInterestRate": { "type": "number", "description": "Default loan service charge percentage." },
+        "monthlySavingsTarget": { "type": "number", "description": "Recommended monthly deposit amount in BDT." },
+        "allowMemberLoanRequests": { "type": "boolean", "description": "Whether members can submit loan requests." },
+        "allowMemberWithdrawals": { "type": "boolean", "description": "Whether members can submit withdrawal requests." },
+        "memberHomepageEnabled": { "type": "boolean", "description": "Global Admin-controlled Member Homepage activation switch (default false)." },
+        "mediaCommentsEnabled": { "type": "boolean", "description": "Global Admin-controlled Media Gallery comment system switch (default true)." },
+        "logoHistory": { "type": "array", "description": "Previous society logo URLs/URIs (max 10)." },
+        "iconPreset": { "type": "string", "description": "Built-in society icon badge preset." },
+        "appTaglineBn": { "type": "string", "description": "Dynamic Bengali society tagline." },
+        "savingsProfitRatePrimary": { "type": "number", "description": "Admin-configurable primary simple profit rate (%) for the Savings & Profit Calculator (default 10.0)." },
+        "savingsProfitRateSecondary": { "type": "number", "description": "Admin-configurable secondary simple profit rate (%) for the Savings & Profit Calculator (default 20.0)." },
+        "savingsCalculatorRuleNote": { "type": "string", "description": "Admin-configurable rule/disclaimer notice displayed on the Savings & Profit Calculator." },
+        "memberCallEnabled": { "type": "boolean", "description": "Whether the Call Admin button is enabled for members." },
+        "memberDirectChatEnabled": { "type": "boolean", "description": "Whether the Direct Chat with Admin button is enabled for members." },
+        "adminContactHoursNote": { "type": "string", "description": "Support schedule/instruction note displayed to members." },
+        "onlineCallEnabled": { "type": "boolean", "description": "Whether online WebRTC audio/video calling is enabled." },
+        "turnServerUrl": { "type": "string", "description": "Optional TURN/TURNS relay server URI for strict NAT mobile networks." },
+        "turnUsername": { "type": "string", "description": "Optional TURN server username." },
+        "turnPassword": { "type": "string", "description": "Optional TURN server credential." },
+        "updatedBy": { "type": "string", "description": "Last admin UID who updated settings." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["societyNameBn", "societyNameEn", "logoUri", "contactPhone", "contactEmail", "address", "currencyCode", "currencySymbol", "defaultInterestRate", "monthlySavingsTarget", "allowMemberLoanRequests", "allowMemberWithdrawals", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit log of financial and administrative actions.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "description": "Action code (e.g., SAVINGS_DEPOSIT, LOAN_APPROVED)." },
+        "entityType": { "type": "string", "description": "Affected collection or domain entity." },
+        "entityId": { "type": "string", "description": "Affected document ID." },
+        "details": { "type": "string", "description": "Human-readable Bengali/English audit summary." },
+        "actorId": { "type": "string", "description": "Firebase UID of the actor." },
+        "actorName": { "type": "string", "description": "Display name of the actor." },
+        "actorRole": { "type": "string", "enum": ["SUPER_ADMIN", "MEMBER"], "description": "Role of the actor." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
+      },
+      "required": ["action", "entityType", "entityId", "details", "actorId", "actorName", "actorRole", "createdAt"]
+    },
+    "FdrAccount": {
+      "title": "FdrAccount",
+      "description": "Fixed Deposit Receipt (FDR) account record managed by Super Admin and viewable by the owning member.",
+      "type": "object",
+      "properties": {
+        "fdrAccountNumber": { "type": "string", "description": "Unique auto-generated FDR account number (matches document ID)." },
+        "memberId": { "type": "string", "description": "Referenced /members/{memberId} document ID." },
+        "memberUserId": { "type": "string", "description": "Linked member Firebase Auth UID for strict read isolation." },
+        "memberCode": { "type": "string", "description": "Member ID code snapshot (e.g., BMAS-1001)." },
+        "memberName": { "type": "string", "description": "Member full name snapshot." },
+        "depositAmount": { "type": "number", "description": "Principal FDR deposit amount in BDT (> 0)." },
+        "openingDate": { "type": "string", "description": "FDR opening date (YYYY-MM-DD)." },
+        "maturityDate": { "type": "string", "description": "FDR maturity date (YYYY-MM-DD)." },
+        "durationMonths": { "type": "integer", "description": "Deposit tenure in months (1-240)." },
+        "annualInterestRate": { "type": "number", "description": "Annual profit/interest rate percentage (0-100)." },
+        "profitCalculationMethod": { "type": "string", "enum": ["SIMPLE", "COMPOUND_YEARLY", "COMPOUND_HALF_YEARLY", "COMPOUND_QUARTERLY", "COMPOUND_MONTHLY"], "description": "Profit calculation method." },
+        "expectedProfit": { "type": "number", "description": "Calculated expected profit in BDT (>= 0)." },
+        "maturityAmount": { "type": "number", "description": "Calculated total maturity payout (deposit + expectedProfit)." },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "ROCKET", "BANK"], "description": "Deposit payment channel." },
+        "notes": { "type": "string", "description": "Additional administrative notes." },
+        "status": { "type": "string", "enum": ["ACTIVE", "MATURED", "CLOSED", "CANCELLED"], "description": "FDR lifecycle status." },
+        "closedDate": { "type": "string", "description": "Optional ISO date when FDR was closed or cancelled." },
+        "closureRemarks": { "type": "string", "description": "Authorized closure or cancellation remarks." },
+        "closedBy": { "type": "string", "description": "Optional admin UID who closed or cancelled the FDR." },
+        "createdBy": { "type": "string", "description": "Admin UID who created the FDR account." },
+        "createdByName": { "type": "string", "description": "Admin display name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["fdrAccountNumber", "memberId", "memberUserId", "memberCode", "memberName", "depositAmount", "openingDate", "maturityDate", "durationMonths", "annualInterestRate", "profitCalculationMethod", "expectedProfit", "maturityAmount", "paymentMethod", "notes", "status", "closureRemarks", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "SmsLogRecord": {
+      "title": "SmsLogRecord",
+      "description": "Super Admin Direct SIM SMS history and delivery status record.",
+      "type": "object",
+      "properties": {
+        "smsCode": { "type": "string", "description": "Unique SMS tracking ID (matches document ID)." },
+        "batchId": { "type": "string", "description": "Optional bulk batch identifier." },
+        "recipientMemberId": { "type": "string", "description": "Optional linked member document ID." },
+        "recipientMemberCode": { "type": "string", "description": "Optional member code snapshot." },
+        "recipientName": { "type": "string", "description": "Recipient display name." },
+        "phoneNumber": { "type": "string", "description": "Destination phone number." },
+        "subject": { "type": "string", "description": "Optional internal subject label (not sent in SMS body)." },
+        "message": { "type": "string", "description": "Sent SMS text content." },
+        "simSlotIndex": { "type": "integer", "description": "Physical SIM slot index (0 = SIM 1, 1 = SIM 2, -1 = Default)." },
+        "simDisplayName": { "type": "string", "description": "Selected SIM display label & carrier." },
+        "segmentCount": { "type": "integer", "description": "Estimated SMS segment count." },
+        "status": { "type": "string", "enum": ["PENDING", "SENDING", "SENT_TO_NETWORK", "DELIVERED", "FAILED"], "description": "SMS transmission status." },
+        "errorMessage": { "type": "string", "description": "Carrier or device error description if failed." },
+        "attemptCount": { "type": "integer", "description": "Number of send attempts." },
+        "sentDateTime": { "type": "string", "description": "ISO date-time string when queued/sent locally." },
+        "sentBy": { "type": "string", "description": "Super Admin Firebase Auth UID." },
+        "sentByName": { "type": "string", "description": "Super Admin display name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["smsCode", "batchId", "recipientMemberId", "recipientMemberCode", "recipientName", "phoneNumber", "subject", "message", "simSlotIndex", "simDisplayName", "segmentCount", "status", "errorMessage", "attemptCount", "sentDateTime", "sentBy", "sentByName", "createdAt", "updatedAt"]
+    },
+    "SocietyMessage": {
+      "title": "SocietyMessage",
+      "description": "Master Internet/Combined messaging record sent by Super Admin.",
+      "type": "object",
+      "properties": {
+        "messageCode": { "type": "string", "description": "Unique generated message ID (matches document ID)." },
+        "title": { "type": "string", "description": "Message title." },
+        "body": { "type": "string", "description": "Message text body." },
+        "targetType": { "type": "string", "enum": ["INDIVIDUAL", "GROUP", "ALL_ACTIVE"], "description": "Audience scope." },
+        "deliveryMode": { "type": "string", "enum": ["SIM_SMS_ONLY", "INTERNET_ONLY", "BOTH"], "description": "Selected delivery channel mode." },
+        "recipientCount": { "type": "integer", "description": "Total targeted recipients." },
+        "recipientUids": { "type": "array", "description": "Bounded list of targeted member Auth UIDs." },
+        "attachmentName": { "type": "string", "description": "Optional attachment display filename." },
+        "attachmentDataUri": { "type": "string", "description": "Optional compact attachment data URI (Base64 thumbnail)." },
+        "senderId": { "type": "string", "description": "Super Admin Firebase Auth UID." },
+        "senderName": { "type": "string", "description": "Super Admin display name." },
+        "sentDateTime": { "type": "string", "description": "ISO send date-time string." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageCode", "title", "body", "targetType", "deliveryMode", "recipientCount", "recipientUids", "attachmentName", "attachmentDataUri", "senderId", "senderName", "sentDateTime", "createdAt", "updatedAt"]
+    },
+    "UserInboxNotification": {
+      "title": "UserInboxNotification",
+      "description": "Per-member private inbox message and notification center record.",
+      "type": "object",
+      "properties": {
+        "notificationCode": { "type": "string", "description": "Deterministic ID (${messageCode}_${recipientUserId}) preventing duplicates." },
+        "messageId": { "type": "string", "description": "Parent /messages/{messageId} document ID." },
+        "recipientUserId": { "type": "string", "description": "Target member Firebase Auth UID for strict read isolation." },
+        "recipientMemberId": { "type": "string", "description": "Target /members/{memberId} document ID." },
+        "recipientMemberCode": { "type": "string", "description": "Member code snapshot." },
+        "recipientName": { "type": "string", "description": "Recipient display name." },
+        "title": { "type": "string", "description": "Notification/message title." },
+        "body": { "type": "string", "description": "Personalized message body." },
+        "preview": { "type": "string", "description": "Short notification preview snippet." },
+        "attachmentName": { "type": "string", "description": "Optional attachment filename." },
+        "attachmentDataUri": { "type": "string", "description": "Optional compact attachment data URI." },
+        "senderId": { "type": "string", "description": "Super Admin UID." },
+        "senderName": { "type": "string", "description": "Super Admin name." },
+        "targetType": { "type": "string", "enum": ["INDIVIDUAL", "GROUP", "ALL_ACTIVE"] },
+        "deliveryMode": { "type": "string", "enum": ["SIM_SMS_ONLY", "INTERNET_ONLY", "BOTH"] },
+        "read": { "type": "boolean", "description": "Whether member has read this message." },
+        "readAtDateTime": { "type": "string", "description": "ISO timestamp when marked read." },
+        "sentDateTime": { "type": "string", "description": "ISO send date-time." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationCode", "messageId", "recipientUserId", "recipientMemberId", "recipientMemberCode", "recipientName", "title", "body", "preview", "attachmentName", "attachmentDataUri", "senderId", "senderName", "targetType", "deliveryMode", "read", "readAtDateTime", "sentDateTime", "createdAt", "updatedAt"]
+    },
+    "DeviceTokenRecord": {
+      "title": "DeviceTokenRecord",
+      "description": "FCM push notification device token registration per user device.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "memberCode": { "type": "string", "description": "Optional member code." },
+        "userName": { "type": "string", "description": "Owner display name." },
+        "userRole": { "type": "string", "enum": ["SUPER_ADMIN", "MEMBER"] },
+        "fcmToken": { "type": "string", "description": "Firebase Cloud Messaging registration token." },
+        "platform": { "type": "string", "enum": ["ANDROID"] },
+        "deviceModel": { "type": "string", "description": "Device manufacturer and model." },
+        "notificationsEnabled": { "type": "boolean", "description": "Whether OS notification permission is granted." },
+        "active": { "type": "boolean", "description": "Whether this device token is active." },
+        "lastRefreshedDateTime": { "type": "string", "description": "ISO refresh date-time." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberCode", "userName", "userRole", "fcmToken", "platform", "deviceModel", "notificationsEnabled", "active", "lastRefreshedDateTime", "createdAt", "updatedAt"]
+    },
+    "MessageDeliveryStatus": {
+      "title": "MessageDeliveryStatus",
+      "description": "Per-recipient, per-channel delivery status record tracking SIM SMS, Internet Inbox, and FCM Push independently.",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string", "description": "Deterministic composite ID (${messageId}_${recipientKey}_${channel})." },
+        "messageId": { "type": "string", "description": "Parent /messages/{messageId} document ID." },
+        "recipientUserId": { "type": "string", "description": "Recipient Firebase Auth UID." },
+        "recipientMemberId": { "type": "string", "description": "Recipient /members/{memberId} document ID." },
+        "recipientMemberCode": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "channel": { "type": "string", "enum": ["INTERNET_INBOX", "FCM_PUSH", "SIM_SMS"] },
+        "status": { "type": "string", "enum": ["STORED_ON_SERVER", "DELIVERED_TO_APP", "READ", "NO_APP_ACCOUNT", "QUEUED_FOR_PUSH", "FCM_ACCEPTED", "PUSH_DISPLAYED", "PUSH_FAILED", "NO_FCM_TOKEN", "PENDING", "SENDING", "SENT_TO_NETWORK", "DELIVERED", "FAILED", "NO_PHONE"] },
+        "detailMessage": { "type": "string", "description": "Human-readable status or error details." },
+        "fcmTokenAvailable": { "type": "boolean" },
+        "updatedDateTime": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deliveryId", "messageId", "recipientUserId", "recipientMemberId", "recipientMemberCode", "recipientName", "phoneNumber", "channel", "status", "detailMessage", "fcmTokenAvailable", "updatedDateTime", "createdAt", "updatedAt"]
+    },
+    "MediaGalleryPost": {
+      "title": "MediaGalleryPost",
+      "description": "Super Admin uploaded society media gallery post or global announcement image backed by Firebase Storage.",
+      "type": "object",
+      "properties": {
+        "mediaCode": { "type": "string", "description": "Unique media post ID (matches document ID)." },
+        "title": { "type": "string", "description": "Post or announcement title (2-150 chars)." },
+        "description": { "type": "string", "description": "Detailed description (0-2000 chars)." },
+        "category": { "type": "string", "enum": ["PHOTO", "POSTER", "NOTICE", "EVENT", "ANNOUNCEMENT", "DOCUMENT"] },
+        "status": { "type": "string", "enum": ["PUBLISHED", "DRAFT"] },
+        "published": { "type": "boolean", "description": "True when status is PUBLISHED, false when DRAFT." },
+        "pinned": { "type": "boolean", "description": "True when pinned as an important announcement." },
+        "audienceType": { "type": "string", "enum": ["ALL", "SELECTED"] },
+        "targetMemberUids": { "type": "array", "description": "Selected member UIDs (or empty when ALL)." },
+        "publishedAudienceKeys": { "type": "array", "description": "Visibility index keys: [] for DRAFT, ['ALL'] for public published, or selected UIDs for private published." },
+        "mediaUrls": { "type": "array", "description": "Firebase Storage download URLs (or inline fallback data URIs) for 1-6 uploaded items." },
+        "storagePaths": { "type": "array", "description": "Firebase Storage object paths for cleanup on delete." },
+        "fileNames": { "type": "array", "description": "Display file names of uploaded items." },
+        "mimeTypes": { "type": "array", "description": "MIME types (image/jpeg, application/pdf, etc.)." },
+        "storageBackend": { "type": "string", "enum": ["FIREBASE_STORAGE", "FIRESTORE_INLINE_FALLBACK"] },
+        "sendAnnouncement": { "type": "boolean", "description": "Whether publishing also broadcasts an announcement notification." },
+        "authorId": { "type": "string", "description": "Super Admin Firebase Auth UID." },
+        "authorName": { "type": "string", "description": "Super Admin display name." },
+        "uploadDate": { "type": "string", "description": "ISO date-time string when uploaded." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mediaCode", "title", "description", "category", "status", "published", "pinned", "audienceType", "targetMemberUids", "publishedAudienceKeys", "mediaUrls", "storagePaths", "fileNames", "mimeTypes", "storageBackend", "sendAnnouncement", "authorId", "authorName", "uploadDate", "createdAt", "updatedAt"]
+    },
+    "MediaComment": {
+      "title": "MediaComment",
+      "description": "Authenticated member or Super Admin comment on a published Media Gallery post.",
+      "type": "object",
+      "properties": {
+        "commentCode": { "type": "string", "description": "Unique comment ID (matches document ID)." },
+        "mediaId": { "type": "string", "description": "Parent /media_gallery/{mediaId} document ID." },
+        "mediaTitle": { "type": "string", "description": "Snapshot title of the media post." },
+        "authorId": { "type": "string", "description": "Firebase Auth UID of the comment author." },
+        "authorMemberDocId": { "type": "string", "description": "Author /members/{memberId} document ID for server-side Member ID verification." },
+        "authorName": { "type": "string", "description": "Display name of the author." },
+        "authorMemberCode": { "type": "string", "description": "Verified Member ID code (e.g., BMAS-1001)." },
+        "authorRole": { "type": "string", "enum": ["SUPER_ADMIN", "MEMBER"] },
+        "text": { "type": "string", "description": "Sanitized plain-text comment (1-500 chars, no HTML/scripts)." },
+        "edited": { "type": "boolean", "description": "True if comment was edited by author." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentCode", "mediaId", "mediaTitle", "authorId", "authorMemberDocId", "authorName", "authorMemberCode", "authorRole", "text", "edited", "createdAt", "updatedAt"]
+    },
+    "AreaRecord": {
+      "title": "AreaRecord",
+      "description": "Operational geographic collection area / zone.",
+      "type": "object",
+      "properties": {
+        "areaCode": { "type": "string" },
+        "name": { "type": "string" },
+        "upazilaOrZone": { "type": "string" },
+        "description": { "type": "string" },
+        "collectorName": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["areaCode", "name", "active", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "CommitteeMemberRecord": {
+      "title": "CommitteeMemberRecord",
+      "description": "Executive committee office-bearer record.",
+      "type": "object",
+      "properties": {
+        "committeeCode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "name": { "type": "string" },
+        "designation": { "type": "string" },
+        "phone": { "type": "string" },
+        "termStart": { "type": "string" },
+        "termEnd": { "type": "string" },
+        "responsibilities": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeCode", "name", "designation", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SocietyProductRecord": {
+      "title": "SocietyProductRecord",
+      "description": "Cooperative savings, loan, FDR, or DPS product configuration.",
+      "type": "object",
+      "properties": {
+        "productCode": { "type": "string" },
+        "productType": { "type": "string", "enum": ["SAVINGS", "LOAN", "FDR", "DPS"] },
+        "name": { "type": "string" },
+        "interestOrProfitRate": { "type": "number" },
+        "minAmount": { "type": "number" },
+        "maxAmount": { "type": "number" },
+        "durationMonths": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "description": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productCode", "productType", "name", "interestOrProfitRate", "minAmount", "maxAmount", "durationMonths", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "WelfareTransaction": {
+      "title": "WelfareTransaction",
+      "description": "Member welfare fund contribution or grant ledger entry.",
+      "type": "object",
+      "properties": {
+        "txCode": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["CONTRIBUTION", "GRANT"] },
+        "memberId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "entryDate": { "type": "string" },
+        "purpose": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "recordedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txCode", "entryType", "amount", "paymentMethod", "entryDate", "purpose", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "BankAccountRecord": {
+      "title": "BankAccountRecord",
+      "description": "Cooperative society bank account balance and metadata.",
+      "type": "object",
+      "properties": {
+        "accountCode": { "type": "string" },
+        "bankName": { "type": "string" },
+        "branchName": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "accountHolderName": { "type": "string" },
+        "accountType": { "type": "string", "enum": ["SAVINGS", "CURRENT", "FDR"] },
+        "currentBalance": { "type": "number" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accountCode", "bankName", "accountNumber", "accountHolderName", "accountType", "currentBalance", "active", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "BankTransactionRecord": {
+      "title": "BankTransactionRecord",
+      "description": "Immutable bank deposit/withdrawal ledger entry.",
+      "type": "object",
+      "properties": {
+        "txCode": { "type": "string" },
+        "bankAccountId": { "type": "string" },
+        "bankName": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["DEPOSIT", "WITHDRAWAL"] },
+        "amount": { "type": "number" },
+        "entryDate": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "description": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txCode", "bankAccountId", "bankName", "accountNumber", "entryType", "amount", "entryDate", "description", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "StaffSalaryRecord": {
+      "title": "StaffSalaryRecord",
+      "description": "Employee payroll record.",
+      "type": "object",
+      "properties": {
+        "salaryCode": { "type": "string" },
+        "staffName": { "type": "string" },
+        "designation": { "type": "string" },
+        "phone": { "type": "string" },
+        "salaryMonth": { "type": "string" },
+        "baseAmount": { "type": "number" },
+        "bonusAmount": { "type": "number" },
+        "deductionAmount": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "paymentDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["PAID", "PENDING"] },
+        "notes": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["salaryCode", "staffName", "designation", "salaryMonth", "baseAmount", "bonusAmount", "deductionAmount", "netAmount", "paymentMethod", "paymentDate", "status", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "FinancialAdjustmentRecord": {
+      "title": "FinancialAdjustmentRecord",
+      "description": "Immutable audited financial adjustment entry for correcting member balances safely.",
+      "type": "object",
+      "properties": {
+        "adjustmentCode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "targetBucket": { "type": "string", "enum": ["SAVINGS", "LOAN_TAKEN", "LOAN_REPAID"] },
+        "direction": { "type": "string", "enum": ["INCREASE", "DECREASE"] },
+        "amount": { "type": "number" },
+        "reason": { "type": "string" },
+        "adjustedDate": { "type": "string" },
+        "approvedBy": { "type": "string" },
+        "approvedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adjustmentCode", "memberId", "memberUserId", "memberName", "memberCode", "targetBucket", "direction", "amount", "reason", "adjustedDate", "approvedBy", "approvedByName", "createdAt"]
+    },
+    "PaymentTransactionRecord": {
+      "title": "PaymentTransactionRecord",
+      "description": "Online savings deposit and automatic gateway verification transaction.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberPhone": { "type": "string" },
+        "amount": { "type": "number" },
+        "provider": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "BANK"] },
+        "methodType": { "type": "string", "enum": ["MOBILE_BANKING", "BANK"] },
+        "flowType": { "type": "string", "enum": ["GATEWAY", "MANUAL"] },
+        "senderAccount": { "type": "string" },
+        "receiverAccount": { "type": "string" },
+        "bankName": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "status": { "type": "string", "enum": ["INITIATED", "PENDING_VERIFICATION", "SUCCESS", "FAILED", "CANCELLED", "REFUNDED"] },
+        "receiptNumber": { "type": "string" },
+        "savingsTransactionId": { "type": "string" },
+        "loanRepaymentId": { "type": "string" },
+        "fineTransactionId": { "type": "string" },
+        "savingsAmount": { "type": "number" },
+        "loanRepaymentAmount": { "type": "number" },
+        "fineAmount": { "type": "number" },
+        "targetLoanId": { "type": "string" },
+        "targetLoanCode": { "type": "string" },
+        "fineReason": { "type": "string" },
+        "specialPayableApplied": { "type": "boolean" },
+        "credited": { "type": "boolean" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "memberId", "memberUserId", "amount", "provider", "status", "credited"]
+    },
+    "EReceiptRecord": {
+      "title": "EReceiptRecord",
+      "description": "Immutable digital financial receipt for savings deposits, loan repayments, fines, and combined online payments.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "category": { "type": "string", "enum": ["SAVINGS_DEPOSIT", "LOAN_INSTALLMENT", "FINE_PAYMENT", "COMBINED_ONLINE_PAYMENT", "OTHER"] },
+        "transactionId": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "amount": { "type": "number" },
+        "approvedByAdminName": { "type": "string" },
+        "status": { "type": "string" },
+        "notes": { "type": "string" },
+        "issuedAtText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptNumber", "memberId", "memberUserId", "memberName", "memberCode", "category", "transactionId", "paymentMethod", "amount", "approvedByAdminName", "status", "issuedAtText", "createdAt"]
+    },
+    "FinePaymentRecord": {
+      "title": "FinePaymentRecord",
+      "description": "Immutable settled fine payment ledger record.",
+      "type": "object",
+      "properties": {
+        "fineCode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "paymentDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "remarks": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "recordedByName": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "paymentRecordId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fineCode", "memberId", "memberUserId", "memberName", "memberCode", "amount", "paymentMethod", "paymentDate", "reason", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "NomineeRecord": {
+      "title": "NomineeRecord",
+      "description": "Member nominee designation (up to 2 nominees sharing 100%).",
+      "type": "object",
+      "properties": {
+        "nomineeCode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberName": { "type": "string" },
+        "fullName": { "type": "string" },
+        "relation": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "nidNumber": { "type": "string" },
+        "photoDataUri": { "type": "string" },
+        "sharePercentage": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomineeCode", "memberId", "memberUserId", "memberCode", "memberName", "fullName", "relation", "phone", "address", "sharePercentage", "createdAt", "updatedAt"]
+    },
+    "AdminNotificationRecord": {
+      "title": "AdminNotificationRecord",
+      "description": "Real-time FCM admin alert history.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string" },
+        "category": { "type": "string" },
+        "prefKey": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "amount": { "type": "number" },
+        "read": { "type": "boolean" },
+        "pushSent": { "type": "boolean" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "category", "title", "body", "targetType", "read", "createdAt"]
+    },
+    "MemberLedgerEntry": {
+      "title": "MemberLedgerEntry",
+      "description": "Custom or other digital money ledger entry for an individual member with edit audit history.",
+      "type": "object",
+      "properties": {
+        "entryCode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "entryKind": { "type": "string", "enum": ["DEPOSIT", "WITHDRAWAL", "INSTALLMENT", "LOAN", "OTHER"] },
+        "direction": { "type": "string", "enum": ["CREDIT", "DEBIT"] },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "ROCKET", "BANK"] },
+        "entryDate": { "type": "string" },
+        "description": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "recordedByName": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "editHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryCode", "memberId", "memberUserId", "memberName", "memberCode", "entryKind", "direction", "amount", "paymentMethod", "entryDate", "description", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "SavingsProfitPlan": {
+      "title": "SavingsProfitPlan",
+      "description": "Admin-created and published savings & profit calculation plan visible read-only to members when published.",
+      "type": "object",
+      "properties": {
+        "planCode": { "type": "string" },
+        "planName": { "type": "string" },
+        "monthlySavings": { "type": "number" },
+        "durationValue": { "type": "integer" },
+        "durationUnit": { "type": "string", "enum": ["MONTHS", "YEARS"] },
+        "totalMonths": { "type": "integer" },
+        "totalPrincipal": { "type": "number" },
+        "profitRatePercent": { "type": "number" },
+        "profitAmount": { "type": "number" },
+        "totalMaturityAmount": { "type": "number" },
+        "additionalRates": { "type": "array" },
+        "notes": { "type": "string" },
+        "published": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PUBLISHED", "UNPUBLISHED"] },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planCode", "planName", "monthlySavings", "durationValue", "durationUnit", "totalMonths", "totalPrincipal", "profitRatePercent", "profitAmount", "totalMaturityAmount", "published", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "FdrOffer": {
+      "title": "FdrOffer",
+      "description": "Admin-managed promotional Fixed Deposit Receipt (FDR) offer with optional banner, audience targeting, and estimated profit rate/range.",
+      "type": "object",
+      "properties": {
+        "offerCode": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "minDepositAmount": { "type": "number" },
+        "maxDepositAmount": { "type": "number" },
+        "durationValue": { "type": "integer" },
+        "durationUnit": { "type": "string", "enum": ["MONTHS", "YEARS"] },
+        "durationMonths": { "type": "integer" },
+        "profitRateType": { "type": "string", "enum": ["FIXED", "RANGE"] },
+        "profitRatePercent": { "type": "number" },
+        "profitRateMin": { "type": "number" },
+        "profitRateMax": { "type": "number" },
+        "profitCalculationMethod": { "type": "string", "enum": ["SIMPLE", "COMPOUND_YEARLY", "COMPOUND_HALF_YEARLY", "COMPOUND_QUARTERLY", "COMPOUND_MONTHLY"] },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "termsAndConditions": { "type": "string" },
+        "bannerUrl": { "type": "string" },
+        "bannerStoragePath": { "type": "string" },
+        "audienceType": { "type": "string", "enum": ["ALL", "SELECTED_MEMBERS", "SINGLE_MEMBER", "GROUP"] },
+        "targetMemberIds": { "type": "array" },
+        "targetMemberUids": { "type": "array" },
+        "targetMemberCodes": { "type": "array" },
+        "targetMemberNames": { "type": "array" },
+        "targetGroupId": { "type": "string" },
+        "targetGroupName": { "type": "string" },
+        "publishedAudienceKeys": { "type": "array" },
+        "published": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PUBLISHED", "UNPUBLISHED", "CANCELLED"] },
+        "cancelReason": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["offerCode", "title", "minDepositAmount", "maxDepositAmount", "durationValue", "durationUnit", "durationMonths", "profitRateType", "profitRatePercent", "profitRateMin", "profitRateMax", "profitCalculationMethod", "audienceType", "publishedAudienceKeys", "published", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "FdrOfferInterest": {
+      "title": "FdrOfferInterest",
+      "description": "Member interest request submitted for an active FDR offer; never directly opens a financial FDR account.",
+      "type": "object",
+      "properties": {
+        "interestCode": { "type": "string" },
+        "offerId": { "type": "string" },
+        "offerCode": { "type": "string" },
+        "offerTitle": { "type": "string" },
+        "offerRateSummary": { "type": "string" },
+        "offerDurationMonths": { "type": "integer" },
+        "offerProfitMethod": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberPhone": { "type": "string" },
+        "intendedDepositAmount": { "type": "number" },
+        "memberNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "CONTACTED", "APPROVED", "REJECTED", "CONVERTED"] },
+        "adminNote": { "type": "string" },
+        "openedFdrAccountNumber": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "reviewedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["interestCode", "offerId", "offerCode", "offerTitle", "memberId", "memberUserId", "memberCode", "memberName", "status", "createdAt", "updatedAt"]
+    },
+    "DirectMessageThread": {
+      "title": "DirectMessageThread",
+      "description": "Private 1-on-1 direct chat thread metadata between Super Admin and an individual member.",
+      "type": "object",
+      "properties": {
+        "threadCode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberPhone": { "type": "string" },
+        "memberPhotoUrl": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastSenderRole": { "type": "string", "enum": ["ADMIN", "MEMBER"] },
+        "lastSenderName": { "type": "string" },
+        "lastMessageAtIso": { "type": "string" },
+        "unreadForAdmin": { "type": "integer" },
+        "unreadForMember": { "type": "integer" },
+        "adminLastReadAtIso": { "type": "string" },
+        "memberLastReadAtIso": { "type": "string" },
+        "totalMessages": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadCode", "memberId", "memberUserId", "memberCode", "memberName", "lastMessageText", "lastSenderRole", "lastSenderName", "lastMessageAtIso", "unreadForAdmin", "unreadForMember", "totalMessages", "createdAt", "updatedAt"]
+    },
+    "DirectChatMessage": {
+      "title": "DirectChatMessage",
+      "description": "Individual two-way chat message inside a DirectMessageThread with read tracking.",
+      "type": "object",
+      "properties": {
+        "messageCode": { "type": "string" },
+        "threadId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberName": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["ADMIN", "MEMBER"] },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "sentDateTimeIso": { "type": "string" },
+        "readByAdmin": { "type": "boolean" },
+        "readByMember": { "type": "boolean" },
+        "readAtIso": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageCode", "threadId", "memberId", "memberUserId", "senderUid", "senderRole", "senderName", "text", "sentDateTimeIso", "readByAdmin", "readByMember", "createdAt", "updatedAt"]
+    },
+    "CallSessionRecord": {
+      "title": "CallSessionRecord",
+      "description": "WebRTC signaling session and call history record between Super Admin and an individual member.",
+      "type": "object",
+      "properties": {
+        "callCode": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberName": { "type": "string" },
+        "callerUid": { "type": "string" },
+        "callerRole": { "type": "string", "enum": ["ADMIN", "MEMBER"] },
+        "callerName": { "type": "string" },
+        "calleeUid": { "type": "string" },
+        "calleeRole": { "type": "string", "enum": ["SUPER_ADMIN", "MEMBER"] },
+        "calleeName": { "type": "string" },
+        "callType": { "type": "string", "enum": ["AUDIO", "VIDEO"] },
+        "status": { "type": "string", "enum": ["RINGING", "ACTIVE", "ENDED", "REJECTED", "MISSED", "CANCELLED"] },
+        "offerSdp": { "type": "string" },
+        "offerType": { "type": "string" },
+        "answerSdp": { "type": "string" },
+        "answerType": { "type": "string" },
+        "startedAtIso": { "type": "string" },
+        "connectedAtIso": { "type": "string" },
+        "endedAtIso": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "endReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callCode", "memberId", "memberUserId", "memberCode", "memberName", "callerUid", "callerRole", "callerName", "calleeRole", "callType", "status", "startedAtIso", "createdAt", "updatedAt"]
+    },
+    "CallIceCandidateRecord": {
+      "title": "CallIceCandidateRecord",
+      "description": "WebRTC ICE candidate exchanged via Firestore signaling subcollection.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string" },
+        "memberUserId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "candidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callId", "memberUserId", "senderUid", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Super Admin role registry."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Society member profiles and financial summaries."
+    },
+    "/savings_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/SavingsTransaction" },
+      "description": "Savings deposits and withdrawals ledger."
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/LoanRecord" },
+      "description": "Member loan applications and active loan balances."
+    },
+    "/loan_repayments/{repaymentId}": {
+      "schema": { "$ref": "#/entities/LoanRepayment" },
+      "description": "Loan installment repayment ledger."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Society operational expense entries."
+    },
+    "/member_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/MemberRequest" },
+      "description": "Member loan, withdrawal, and general applications."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Broadcast announcements and targeted member notifications."
+    },
+    "/updates/{updateId}": {
+      "schema": { "$ref": "#/entities/SocietyUpdate" },
+      "description": "Recent society updates and notices feed."
+    },
+    "/society_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SocietySettings" },
+      "description": "Singleton society configuration ('general')."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable security and financial audit trail."
+    },
+    "/fdr_accounts/{fdrId}": {
+      "schema": { "$ref": "#/entities/FdrAccount" },
+      "description": "Fixed Deposit Receipt (FDR) accounts with unique IDs and member read isolation."
+    },
+    "/sms_logs/{smsId}": {
+      "schema": { "$ref": "#/entities/SmsLogRecord" },
+      "description": "Super Admin-only Direct SIM SMS history and delivery tracking."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SocietyMessage" },
+      "description": "Master Internet & Combined messaging campaigns created by Super Admin."
+    },
+    "/user_notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserInboxNotification" },
+      "description": "Member-isolated private message inbox and notification center entries."
+    },
+    "/device_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/DeviceTokenRecord" },
+      "description": "Registered FCM device tokens per authenticated user device."
+    },
+    "/message_delivery_status/{deliveryId}": {
+      "schema": { "$ref": "#/entities/MessageDeliveryStatus" },
+      "description": "Independent delivery tracking across Internet Inbox, FCM Push, and SIM SMS."
+    },
+    "/media_gallery/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaGalleryPost" },
+      "description": "Super Admin-managed media gallery and global announcement images synced in real time to members."
+    },
+    "/media_comments/{commentId}": {
+      "schema": { "$ref": "#/entities/MediaComment" },
+      "description": "Real-time member comments on published Media Gallery posts with anti-XSS, Member ID verification, and Admin moderation."
+    },
+    "/areas/{areaId}": {
+      "schema": { "$ref": "#/entities/AreaRecord" },
+      "description": "Operational geographic areas managed by Super Admin."
+    },
+    "/committee_members/{committeeId}": {
+      "schema": { "$ref": "#/entities/CommitteeMemberRecord" },
+      "description": "Executive committee office bearers."
+    },
+    "/society_products/{productId}": {
+      "schema": { "$ref": "#/entities/SocietyProductRecord" },
+      "description": "Savings, Loan, FDR, and DPS product templates."
+    },
+    "/welfare_fund/{txId}": {
+      "schema": { "$ref": "#/entities/WelfareTransaction" },
+      "description": "Welfare fund contribution and grant ledger."
+    },
+    "/bank_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/BankAccountRecord" },
+      "description": "Cooperative society bank accounts."
+    },
+    "/bank_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/BankTransactionRecord" },
+      "description": "Immutable bank deposit and withdrawal transactions."
+    },
+    "/staff_salaries/{salaryId}": {
+      "schema": { "$ref": "#/entities/StaffSalaryRecord" },
+      "description": "Staff payroll records."
+    },
+    "/financial_adjustments/{adjustmentId}": {
+      "schema": { "$ref": "#/entities/FinancialAdjustmentRecord" },
+      "description": "Immutable audited member balance adjustment entries."
+    },
+    "/payment_transactions/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentTransactionRecord" },
+      "description": "Server-verified online savings deposit payment ledger."
+    },
+    "/e_receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/EReceiptRecord" },
+      "description": "Immutable digital financial E-Receipts."
+    },
+    "/nominees/{nomineeId}": {
+      "schema": { "$ref": "#/entities/NomineeRecord" },
+      "description": "Member nominee declarations (up to 2 nominees)."
+    },
+    "/admin_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AdminNotificationRecord" },
+      "description": "Super Admin-only real-time push notification history."
+    },
+    "/fine_payments/{fineId}": {
+      "schema": { "$ref": "#/entities/FinePaymentRecord" },
+      "description": "Immutable fine payment ledger records."
+    },
+    "/member_ledger_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/MemberLedgerEntry" },
+      "description": "Per-member custom digital money ledger entries managed by Super Admin."
+    },
+    "/savings_profit_plans/{planId}": {
+      "schema": { "$ref": "#/entities/SavingsProfitPlan" },
+      "description": "Admin-managed savings and profit plans; members read only published plans."
+    },
+    "/fdr_offers/{offerId}": {
+      "schema": { "$ref": "#/entities/FdrOffer" },
+      "description": "Admin-managed FDR offers with 4-mode audience targeting and optional banner."
+    },
+    "/fdr_offer_interests/{interestId}": {
+      "schema": { "$ref": "#/entities/FdrOfferInterest" },
+      "description": "Member interest inquiries for FDR offers; reviewed by Super Admin before opening an FDR account."
+    },
+    "/direct_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/DirectMessageThread" },
+      "description": "Private 1-on-1 chat threads between Super Admin and individual members."
+    },
+    "/direct_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectChatMessage" },
+      "description": "Real-time two-way direct chat messages with per-side read receipts."
+    },
+    "/call_sessions/{callId}": {
+      "schema": { "$ref": "#/entities/CallSessionRecord" },
+      "description": "WebRTC 1-on-1 signaling sessions and call logs isolated between Super Admin and the participating member."
+    },
+    "/call_sessions/{callId}/caller_candidates/{candId}": {
+      "schema": { "$ref": "#/entities/CallIceCandidateRecord" },
+      "description": "Caller WebRTC ICE candidates."
+    },
+    "/call_sessions/{callId}/callee_candidates/{candId}": {
+      "schema": { "$ref": "#/entities/CallIceCandidateRecord" },
+      "description": "Callee WebRTC ICE candidates."
+    }
+  }
+}

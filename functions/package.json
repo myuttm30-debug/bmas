@@ -1,0 +1,20 @@
+{
+  "name": "somiti-trusted-auth-functions",
+  "description": "Trusted Backend authentication and member access management for Bondhu Mohol Astha Somiti",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "scripts": {
+    "start": "firebase emulators:start --only functions",
+    "test": "node --test test/*.test.js",
+    "bootstrap:admin": "node scripts/bootstrap-admin.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.3.2"
+  }
+}

@@ -1,0 +1,2736 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net: Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Zero-Trust Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isPasswordChangeNotPending() {
+      return isSignedIn() && request.auth.token.get('mustChangePassword', false) != true;
+    }
+
+    function hasSuperAdminClaim() {
+      return isSignedIn() && request.auth.token.get('role', '') == 'SUPER_ADMIN';
+    }
+
+    function isGoogleSignInProvider() {
+      return isSignedIn() &&
+        request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com';
+    }
+
+    function hasVerifiedTokenEmail() {
+      return isSignedIn() &&
+        request.auth.token.get('email', '') is string &&
+        request.auth.token.get('email', '').size() >= 3 &&
+        (
+          request.auth.token.get('email_verified', false) == true ||
+          request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com'
+        );
+    }
+
+    function isPrimarySuperAdminEmail() {
+      return hasVerifiedTokenEmail() &&
+        request.auth.token.get('email', '').lower() == 'ahadsiren@gmail.com';
+    }
+
+    function isRevokedLegacyAdmin() {
+      return isSignedIn() &&
+        request.auth.token.get('email', '') is string &&
+        request.auth.token.get('email', '').lower() == 'myuttm3.0@gmail.com';
+    }
+
+    function isAllowedAdminData(docData) {
+      return !(docData.get('email', '') is string) || docData.get('email', '').lower() != 'myuttm3.0@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPasswordChangeNotPending() && (
+        hasSuperAdminClaim() ||
+        isPrimarySuperAdminEmail() || (
+          !isRevokedLegacyAdmin() &&
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          isAllowedAdminData(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)
+        )
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isPaymentMethod(method) {
+      return method is string && method in ['CASH', 'BKASH', 'NAGAD', 'ROCKET', 'BANK'];
+    }
+
+    function isMemberHomepageEnabled() {
+      return exists(/databases/$(database)/documents/society_settings/general) &&
+        get(/databases/$(database)/documents/society_settings/general).data.get('memberHomepageEnabled', false) == true;
+    }
+
+    function areMediaCommentsEnabled() {
+      return !exists(/databases/$(database)/documents/society_settings/general) ||
+        get(/databases/$(database)/documents/society_settings/general).data.get('mediaCommentsEnabled', true) == true;
+    }
+
+    function isOnlineCallAllowed() {
+      return isMemberHomepageEnabled() &&
+        get(/databases/$(database)/documents/society_settings/general).data.get('onlineCallEnabled', true) != false &&
+        get(/databases/$(database)/documents/society_settings/general).data.get('memberCallEnabled', true) != false;
+    }
+
+    function optMaxStrVal(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function optNumRangeVal(val, minVal, maxVal) {
+      return val == null || (val is number && val >= minVal && val <= maxVal);
+    }
+
+    function optListMaxVal(val, maxLen) {
+      return val == null || (val is list && val.size() <= maxLen);
+    }
+
+    function optMapMaxVal(val, maxLen) {
+      return val == null || (val is map && val.size() <= maxLen);
+    }
+
+    function optMaxStr(data, key, maxLen) {
+      let v = data.get(key, null);
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+
+    function optMinNum(data, key) {
+      let v = data.get(key, null);
+      return v == null || (v is number && v >= 0);
+    }
+
+    function optRangeNum(data, key, minVal, maxVal) {
+      let v = data.get(key, null);
+      return v == null || (v is number && v >= minVal && v <= maxVal);
+    }
+
+    function optRangeInt(data, key, minVal, maxVal) {
+      let v = data.get(key, null);
+      return v == null || (v is int && v >= minVal && v <= maxVal);
+    }
+
+    function optListMax(data, key, maxLen) {
+      let v = data.get(key, null);
+      return v == null || (v is list && v.size() <= maxLen);
+    }
+
+    function isNullOrStr(val) {
+      return val == null || val is string;
+    }
+
+    function optStr(data, key) {
+      let v = data.get(key, null);
+      return v == null || v is string;
+    }
+
+    function optBool(data, key) {
+      return data.get(key, null) in [null, true, false];
+    }
+
+    function optNum(data, key) {
+      let v = data.get(key, null);
+      return v == null || v is number;
+    }
+
+    function optMap(data, key) {
+      let v = data.get(key, null);
+      return v == null || v is map;
+    }
+
+    function isBoundedStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function hasMatchingDocEmail(docData, lowerEmail) {
+      return docData.get('normalizedEmail', '') == lowerEmail ||
+        (docData.get('email', '') is string && docData.get('email', '').lower() == lowerEmail);
+    }
+
+    function isMatchingPreCreatedMember(data) {
+      return data.get('userId', '') in ['', null] &&
+        data.get('role', 'MEMBER') != 'SUPER_ADMIN' &&
+        (
+          (hasVerifiedTokenEmail() && hasMatchingDocEmail(data, request.auth.token.email.lower())) ||
+          (isSignedIn() &&
+            request.auth.token.get('phone_number', '') != '' &&
+            data.get('normalizedPhone', '') == request.auth.token.phone_number)
+        );
+    }
+
+    function isSafeCommentText(text) {
+      return text is string &&
+        text.size() >= 1 &&
+        text.size() <= 500 &&
+        !text.matches('.*[<>].*') &&
+        !text.lower().matches('.*(javascript:|vbscript:|data:|onerror=|onload=).*');
+    }
+
+    // 3. Entity Validation Blueprints (Anti-Update-Gap)
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'name', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'email', 'phone', 'name', 'grantedBy', 'createdAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        (!('username' in data) || (data.username is string && data.username.size() >= 1 && data.username.size() <= 32)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (
+          ('username' in data && data.username.size() >= 1) ||
+          ('email' in data && data.email.size() >= 3) ||
+          ('phone' in data && data.phone.size() >= 10)
+        ) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMembershipValidityFields(data) {
+      return data.get('membershipValidityType', '') in [null, '', 'NONE', 'MONTHS', 'YEARS', 'CUSTOM_DATE'] &&
+        optRangeNum(data, 'membershipDurationValue', 0, 1200) &&
+        optMaxStr(data, 'membershipStartDate', 20) &&
+        optMaxStr(data, 'membershipExpiryDate', 20) &&
+        optRangeNum(data, 'membershipRenewedCount', 0, 1000) &&
+        optMaxStr(data, 'membershipLastRenewedAt', 32) &&
+        optListMax(data, 'membershipHistory', 30);
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'userId', 'memberCode', 'name', 'email', 'phone', 'address',
+          'role', 'status', 'joiningDate', 'totalSavings', 'totalLoanTaken',
+          'totalLoanRepaid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'memberCode', 'name', 'email', 'phone', 'address',
+          'role', 'status', 'joiningDate', 'totalSavings', 'totalLoanTaken',
+          'totalLoanRepaid', 'photoUrl', 'normalizedPhone', 'normalizedEmail',
+          'preCreated', 'accountLinked', 'commentsDisabled',
+          'username', 'mustChangePassword', 'loginEnabled',
+          'nameEn', 'fatherName', 'motherName', 'dateOfBirth', 'gender',
+          'bloodGroup', 'occupation', 'nidNumber', 'presentAddress',
+          'permanentAddress', 'areaId', 'areaName', 'accountNumber',
+          'admissionFee', 'initialDeposit', 'notes', 'permissions',
+          'updatedBy', 'clientMutationId', 'rejectionReason',
+          'policyNumber', 'policyStartDate', 'policyEndDate', 'policyStatus', 'nomineesCount',
+          'scheduledSavingsDue', 'pendingFineAmount', 'fineReason',
+          'specialPayableEnabled', 'specialPayableAmount',
+          'membershipValidityType', 'membershipDurationValue', 'membershipStartDate',
+          'membershipExpiryDate', 'membershipRenewedCount', 'membershipLastRenewedAt',
+          'membershipHistory',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() <= 128 &&
+        isBoundedStr(data.memberCode, 2, 32) &&
+        isBoundedStr(data.name, 2, 100) &&
+        data.email is string && data.email.size() <= 120 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.address is string && data.address.size() <= 250 &&
+        data.role in ['SUPER_ADMIN', 'MEMBER'] &&
+        data.status in ['ACTIVE', 'PENDING', 'INACTIVE', 'REJECTED', 'EXPIRED'] &&
+        isBoundedStr(data.joiningDate, 4, 20) &&
+        data.totalSavings is number && data.totalSavings >= 0 &&
+        data.totalLoanTaken is number && data.totalLoanTaken >= 0 &&
+        data.totalLoanRepaid is number && data.totalLoanRepaid >= 0 &&
+        optMaxStr(data, 'photoUrl', 140000) &&
+        optMaxStr(data, 'rejectionReason', 300) &&
+        optMap(data, 'permissions') &&
+        optRangeInt(data, 'nomineesCount', 0, 2) &&
+        optMinNum(data, 'scheduledSavingsDue') &&
+        optMinNum(data, 'pendingFineAmount') &&
+        optMinNum(data, 'specialPayableAmount') &&
+        isValidMembershipValidityFields(data) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemberAdminUpdate() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'userId', 'memberCode', 'name', 'email', 'phone', 'address',
+          'role', 'status', 'joiningDate', 'totalSavings', 'totalLoanTaken',
+          'totalLoanRepaid', 'photoUrl', 'normalizedPhone', 'normalizedEmail',
+          'preCreated', 'accountLinked', 'commentsDisabled',
+          'username', 'mustChangePassword', 'loginEnabled',
+          'nameEn', 'fatherName', 'motherName', 'dateOfBirth', 'gender',
+          'bloodGroup', 'occupation', 'nidNumber', 'presentAddress',
+          'permanentAddress', 'areaId', 'areaName', 'accountNumber',
+          'admissionFee', 'initialDeposit', 'notes', 'permissions',
+          'updatedBy', 'clientMutationId', 'rejectionReason',
+          'policyNumber', 'policyStartDate', 'policyEndDate', 'policyStatus', 'nomineesCount',
+          'scheduledSavingsDue', 'pendingFineAmount', 'fineReason',
+          'specialPayableEnabled', 'specialPayableAmount',
+          'membershipValidityType', 'membershipDurationValue', 'membershipStartDate',
+          'membershipExpiryDate', 'membershipRenewedCount', 'membershipLastRenewedAt',
+          'membershipHistory',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedStr(d.get('memberCode', ''), 2, 32) &&
+        isBoundedStr(d.get('name', ''), 2, 100) &&
+        d.get('role', 'MEMBER') in ['SUPER_ADMIN', 'MEMBER'] &&
+        d.get('status', 'ACTIVE') in ['ACTIVE', 'PENDING', 'INACTIVE', 'REJECTED', 'EXPIRED'] &&
+        optMinNum(d, 'totalSavings') &&
+        optMinNum(d, 'totalLoanTaken') &&
+        optMinNum(d, 'totalLoanRepaid') &&
+        optMaxStr(d, 'photoUrl', 140000) &&
+        optRangeInt(d, 'nomineesCount', 0, 2) &&
+        optMinNum(d, 'scheduledSavingsDue') &&
+        optMinNum(d, 'pendingFineAmount') &&
+        optMinNum(d, 'specialPayableAmount') &&
+        isValidMembershipValidityFields(d) &&
+        isValidTimestamp(d.updatedAt);
+    }
+
+    function isValidSavingsTransaction(data) {
+      return data.keys().hasAll([
+          'transactionCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'type', 'amount', 'paymentMethod', 'depositDate', 'description',
+          'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'transactionCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'type', 'amount', 'paymentMethod', 'depositDate', 'description',
+          'recordedBy', 'recordedByName', 'receiptNumber', 'paymentRecordId',
+          'clientMutationId', 'savingsType', 'durationCount', 'durationUnit',
+          'startDate', 'endDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.transactionCode is string && data.transactionCode.size() >= 3 && data.transactionCode.size() <= 40 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.type is string && data.type in ['DEPOSIT', 'WITHDRAWAL'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isPaymentMethod(data.paymentMethod) &&
+        data.depositDate is string && data.depositDate.size() >= 4 && data.depositDate.size() <= 20 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 100 &&
+        (!('receiptNumber' in data) || (data.receiptNumber is string && data.receiptNumber.size() <= 60)) &&
+        (!('paymentRecordId' in data) || (data.paymentRecordId is string && data.paymentRecordId.size() <= 80)) &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        (!('savingsType' in data) || (data.savingsType is string && data.savingsType in ['DAILY', 'WEEKLY', 'MONTHLY'])) &&
+        (!('durationUnit' in data) || (data.durationUnit is string && data.durationUnit in ['DAY', 'WEEK', 'MONTH'])) &&
+        (!('durationCount' in data) || (data.durationCount is int && data.durationCount >= 1 && data.durationCount <= 10000)) &&
+        (!('startDate' in data) || (data.startDate is string && data.startDate.size() >= 4 && data.startDate.size() <= 20)) &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() >= 4 && data.endDate.size() <= 20)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLoan(data) {
+      return data.keys().hasAll([
+          'loanCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'principalAmount', 'interestRate', 'durationMonths', 'monthlyInstallment',
+          'totalPayable', 'paidAmount', 'remainingBalance', 'purpose', 'remarks',
+          'status', 'applicationDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'loanCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'principalAmount', 'interestRate', 'durationMonths', 'monthlyInstallment',
+          'totalPayable', 'paidAmount', 'remainingBalance', 'purpose', 'remarks',
+          'status', 'applicationDate', 'approvedBy',
+          'policyNumber', 'disbursementMethod', 'disbursementReference',
+          'disbursementDate', 'endDate', 'disbursementRemarks',
+          'memberReceiptConfirmed', 'memberReceiptConfirmedAt',
+          'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.loanCode is string && data.loanCode.size() >= 3 && data.loanCode.size() <= 40 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.principalAmount is number && data.principalAmount > 0 && data.principalAmount <= 100000000 &&
+        data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 100 &&
+        data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 120 &&
+        data.monthlyInstallment is number && data.monthlyInstallment >= 0 &&
+        data.totalPayable is number && data.totalPayable > 0 &&
+        data.paidAmount is number && data.paidAmount >= 0 &&
+        data.remainingBalance is number && data.remainingBalance >= 0 &&
+        data.purpose is string && data.purpose.size() >= 2 && data.purpose.size() <= 200 &&
+        data.remarks is string && data.remarks.size() <= 300 &&
+        data.status is string && data.status in ['PENDING', 'APPROVED', 'REJECTED', 'ACTIVE', 'COMPLETED', 'OVERDUE'] &&
+        data.applicationDate is string && data.applicationDate.size() >= 4 && data.applicationDate.size() <= 20 &&
+        (!('approvedBy' in data) || data.approvedBy == null || (data.approvedBy is string && data.approvedBy.size() <= 128)) &&
+        (!('policyNumber' in data) || (data.policyNumber is string && data.policyNumber.size() <= 40)) &&
+        (!('disbursementMethod' in data) || (data.disbursementMethod is string && data.disbursementMethod.size() <= 24)) &&
+        (!('disbursementReference' in data) || (data.disbursementReference is string && data.disbursementReference.size() <= 100)) &&
+        (!('disbursementDate' in data) || (data.disbursementDate is string && data.disbursementDate.size() <= 24)) &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 24)) &&
+        (!('disbursementRemarks' in data) || (data.disbursementRemarks is string && data.disbursementRemarks.size() <= 300)) &&
+        (!('memberReceiptConfirmed' in data) || data.memberReceiptConfirmed is bool) &&
+        (!('memberReceiptConfirmedAt' in data) || (data.memberReceiptConfirmedAt is string && data.memberReceiptConfirmedAt.size() <= 40)) &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLoanRepayment(data) {
+      return data.keys().hasAll([
+          'repaymentCode', 'loanId', 'memberId', 'memberUserId', 'memberName',
+          'amount', 'paymentMethod', 'paymentDate', 'remarks', 'recordedBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'repaymentCode', 'loanId', 'memberId', 'memberUserId', 'memberName',
+          'amount', 'paymentMethod', 'paymentDate', 'remarks', 'recordedBy',
+          'receiptNumber', 'policyNumber', 'clientMutationId', 'createdAt'
+        ]) &&
+        data.repaymentCode is string && data.repaymentCode.size() >= 3 && data.repaymentCode.size() <= 40 &&
+        isValidId(data.loanId) &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isPaymentMethod(data.paymentMethod) &&
+        data.paymentDate is string && data.paymentDate.size() >= 4 && data.paymentDate.size() <= 20 &&
+        data.remarks is string && data.remarks.size() <= 250 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        (!('receiptNumber' in data) || (data.receiptNumber is string && data.receiptNumber.size() <= 60)) &&
+        (!('policyNumber' in data) || (data.policyNumber is string && data.policyNumber.size() <= 40)) &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'expenseCode', 'category', 'amount', 'expenseDate', 'description',
+          'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'expenseCode', 'category', 'amount', 'expenseDate', 'description',
+          'recordedBy', 'recordedByName', 'entryType', 'source', 'clientMutationId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.expenseCode is string && data.expenseCode.size() >= 3 && data.expenseCode.size() <= 40 &&
+        data.category is string && data.category in [
+          'OFFICE_RENT', 'UTILITIES', 'STATIONERY', 'TRANSPORT',
+          'EVENT', 'SALARY', 'MAINTENANCE', 'OTHER',
+          'MEMBER_FEE', 'ADMISSION_FEE', 'DONATION', 'SERVICE_CHARGE', 'INVESTMENT_RETURN', 'FINE'
+        ] &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.expenseDate is string && data.expenseDate.size() >= 4 && data.expenseDate.size() <= 20 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 100 &&
+        (!('entryType' in data) || (data.entryType is string && data.entryType in ['EXPENSE', 'INCOME'])) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 120)) &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemberRequest(data) {
+      return data.keys().hasAll([
+          'requestCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'requestType', 'amount', 'durationMonths', 'reason', 'status',
+          'adminComment', 'requestDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'requestType', 'amount', 'durationMonths', 'reason', 'status',
+          'adminComment', 'reviewedBy', 'requestDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.requestCode is string && data.requestCode.size() >= 3 && data.requestCode.size() <= 40 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.requestType is string && data.requestType in ['LOAN', 'WITHDRAWAL', 'OTHER'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 100000000 &&
+        data.durationMonths is int && data.durationMonths >= 0 && data.durationMonths <= 120 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 400 &&
+        data.status is string && data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        data.adminComment is string && data.adminComment.size() <= 300 &&
+        (!('reviewedBy' in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        data.requestDate is string && data.requestDate.size() >= 4 && data.requestDate.size() <= 20 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'title', 'message', 'targetType', 'targetUserId', 'targetMemberName',
+          'category', 'readByUids', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'message', 'targetType', 'targetUserId', 'targetMemberName',
+          'category', 'deepLinkType', 'deepLinkId', 'readByUids', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 1000 &&
+        data.targetType is string && data.targetType in ['ALL', 'MEMBER'] &&
+        data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128 &&
+        data.targetMemberName is string && data.targetMemberName.size() <= 100 &&
+        data.category is string && data.category in ['ANNOUNCEMENT', 'REQUEST_UPDATE', 'LOAN', 'SAVINGS', 'FDR', 'SAVINGS_PLAN', 'FDR_OFFER', 'GENERAL'] &&
+        (!('deepLinkType' in data) || (data.deepLinkType is string && data.deepLinkType.size() <= 40)) &&
+        (!('deepLinkId' in data) || (data.deepLinkId is string && data.deepLinkId.size() <= 128)) &&
+        data.readByUids is list && data.readByUids.size() <= 500 &&
+        (data.readByUids.size() == 0 || data.readByUids[0] is string) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSocietyUpdate(data) {
+      return data.keys().hasAll([
+          'title', 'content', 'category', 'published', 'authorId', 'authorName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'content', 'category', 'published', 'authorId', 'authorName',
+          'imageUrl', 'storagePath', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+        data.content is string && data.content.size() >= 2 && data.content.size() <= 1500 &&
+        data.category is string && data.category in ['MEETING', 'POLICY', 'DIVIDEND', 'EVENT', 'NOTICE'] &&
+        data.published is bool &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 140000)) &&
+        (!('storagePath' in data) || data.storagePath == null || (data.storagePath is string && data.storagePath.size() <= 300)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSocietySettings(data) {
+      return data.keys().hasAll([
+          'societyNameBn', 'societyNameEn', 'logoUri', 'contactPhone', 'contactEmail',
+          'address', 'currencyCode', 'currencySymbol', 'defaultInterestRate',
+          'monthlySavingsTarget', 'allowMemberLoanRequests', 'allowMemberWithdrawals',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'societyNameBn', 'societyNameEn', 'logoUri', 'contactPhone', 'contactEmail',
+          'address', 'currencyCode', 'currencySymbol', 'defaultInterestRate',
+          'monthlySavingsTarget', 'allowMemberLoanRequests', 'allowMemberWithdrawals',
+          'memberHomepageEnabled', 'mediaCommentsEnabled',
+          'logoHistory', 'iconPreset', 'appTaglineBn',
+          'adminMobileBankingNumber', 'bkashEnabled', 'nagadEnabled', 'rocketEnabled',
+          'bankDepositEnabled', 'bankDepositAccounts', 'adminNotificationPrefs',
+          'adminOnlineNotificationEnabled', 'adminSmsNotificationEnabled',
+          'memberAutoSmsEnabled',
+          'savingsProfitRatePrimary', 'savingsProfitRateSecondary', 'savingsCalculatorRuleNote',
+          'memberCallEnabled', 'memberDirectChatEnabled', 'adminContactHoursNote',
+          'onlineCallEnabled', 'turnServerUrl', 'turnUsername', 'turnPassword',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedStr(data.societyNameBn, 2, 120) &&
+        isBoundedStr(data.societyNameEn, 2, 120) &&
+        isBoundedStr(data.logoUri, 0, 140000) &&
+        isBoundedStr(data.contactPhone, 0, 40) &&
+        isBoundedStr(data.contactEmail, 0, 120) &&
+        isBoundedStr(data.address, 0, 250) &&
+        isBoundedStr(data.currencyCode, 1, 10) &&
+        isBoundedStr(data.currencySymbol, 1, 5) &&
+        data.defaultInterestRate is number && data.defaultInterestRate >= 0 && data.defaultInterestRate <= 100 &&
+        data.monthlySavingsTarget is number && data.monthlySavingsTarget >= 0 && data.monthlySavingsTarget <= 10000000 &&
+        data.allowMemberLoanRequests is bool &&
+        data.allowMemberWithdrawals is bool &&
+        optBool(data, 'memberHomepageEnabled') &&
+        optBool(data, 'mediaCommentsEnabled') &&
+        optListMaxVal(data.get('logoHistory', null), 10) &&
+        optMaxStrVal(data.get('iconPreset', null), 40) &&
+        optMaxStrVal(data.get('appTaglineBn', null), 160) &&
+        optMaxStrVal(data.get('adminMobileBankingNumber', null), 30) &&
+        optBool(data, 'bkashEnabled') &&
+        optBool(data, 'nagadEnabled') &&
+        optBool(data, 'rocketEnabled') &&
+        optBool(data, 'bankDepositEnabled') &&
+        optListMaxVal(data.get('bankDepositAccounts', null), 20) &&
+        optMapMaxVal(data.get('adminNotificationPrefs', null), 30) &&
+        optBool(data, 'adminOnlineNotificationEnabled') &&
+        optBool(data, 'adminSmsNotificationEnabled') &&
+        optBool(data, 'memberAutoSmsEnabled') &&
+        optNumRangeVal(data.get('savingsProfitRatePrimary', null), 0, 200) &&
+        optNumRangeVal(data.get('savingsProfitRateSecondary', null), 0, 200) &&
+        optMaxStrVal(data.get('savingsCalculatorRuleNote', null), 400) &&
+        optBool(data, 'memberCallEnabled') &&
+        optBool(data, 'memberDirectChatEnabled') &&
+        optMaxStrVal(data.get('adminContactHoursNote', null), 200) &&
+        optBool(data, 'onlineCallEnabled') &&
+        optMaxStrVal(data.get('turnServerUrl', null), 300) &&
+        optMaxStrVal(data.get('turnUsername', null), 120) &&
+        optMaxStrVal(data.get('turnPassword', null), 120) &&
+        isBoundedStr(data.updatedBy, 1, 128) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'action', 'entityType', 'entityId', 'details',
+          'actorId', 'actorName', 'actorRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'action', 'entityType', 'entityId', 'details',
+          'actorId', 'actorName', 'actorRole', 'createdAt'
+        ]) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
+        data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 50 &&
+        data.entityId is string && data.entityId.size() <= 128 &&
+        data.details is string && data.details.size() >= 2 && data.details.size() <= 500 &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.actorRole is string && data.actorRole in ['SUPER_ADMIN', 'MEMBER'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFdrAccount(data) {
+      return data.keys().hasAll([
+          'fdrAccountNumber', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'depositAmount', 'openingDate', 'maturityDate', 'durationMonths',
+          'annualInterestRate', 'profitCalculationMethod', 'expectedProfit',
+          'maturityAmount', 'paymentMethod', 'notes', 'status', 'closureRemarks',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fdrAccountNumber', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'depositAmount', 'openingDate', 'maturityDate', 'durationMonths',
+          'annualInterestRate', 'profitCalculationMethod', 'expectedProfit',
+          'maturityAmount', 'paymentMethod', 'notes', 'status',
+          'closedDate', 'closureRemarks', 'closedBy', 'clientMutationId',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.fdrAccountNumber is string && data.fdrAccountNumber.size() >= 4 && data.fdrAccountNumber.size() <= 40 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.depositAmount is number && data.depositAmount > 0 && data.depositAmount <= 500000000 &&
+        data.openingDate is string && data.openingDate.size() >= 4 && data.openingDate.size() <= 20 &&
+        data.maturityDate is string && data.maturityDate.size() >= 4 && data.maturityDate.size() <= 20 &&
+        data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 240 &&
+        data.annualInterestRate is number && data.annualInterestRate >= 0 && data.annualInterestRate <= 100 &&
+        data.profitCalculationMethod is string && data.profitCalculationMethod in [
+          'SIMPLE', 'COMPOUND_YEARLY', 'COMPOUND_HALF_YEARLY', 'COMPOUND_QUARTERLY', 'COMPOUND_MONTHLY'
+        ] &&
+        data.expectedProfit is number && data.expectedProfit >= 0 && data.expectedProfit <= 500000000 &&
+        data.maturityAmount is number && data.maturityAmount >= data.depositAmount && data.maturityAmount <= 1000000000 &&
+        isPaymentMethod(data.paymentMethod) &&
+        data.notes is string && data.notes.size() <= 400 &&
+        data.status is string && data.status in ['ACTIVE', 'MATURED', 'CLOSED', 'CANCELLED'] &&
+        (!('closedDate' in data) || data.closedDate == null || (data.closedDate is string && data.closedDate.size() <= 20)) &&
+        data.closureRemarks is string && data.closureRemarks.size() <= 300 &&
+        (!('closedBy' in data) || data.closedBy == null || (data.closedBy is string && data.closedBy.size() <= 128)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSmsLog(data) {
+      return data.keys().hasAll([
+          'smsCode', 'batchId', 'recipientMemberId', 'recipientMemberCode',
+          'recipientName', 'phoneNumber', 'subject', 'message',
+          'simSlotIndex', 'simDisplayName', 'segmentCount', 'status',
+          'errorMessage', 'attemptCount', 'sentDateTime', 'sentBy', 'sentByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'smsCode', 'batchId', 'recipientMemberId', 'recipientMemberCode',
+          'recipientName', 'phoneNumber', 'subject', 'message',
+          'simSlotIndex', 'simDisplayName', 'segmentCount', 'status',
+          'errorMessage', 'attemptCount', 'sentDateTime', 'sentBy', 'sentByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.smsCode is string && data.smsCode.size() >= 4 && data.smsCode.size() <= 48 &&
+        data.batchId is string && data.batchId.size() <= 48 &&
+        data.recipientMemberId is string && data.recipientMemberId.size() <= 128 &&
+        data.recipientMemberCode is string && data.recipientMemberCode.size() <= 32 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
+        data.phoneNumber is string && data.phoneNumber.size() >= 5 && data.phoneNumber.size() <= 30 &&
+        data.subject is string && data.subject.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1600 &&
+        data.simSlotIndex is int && data.simSlotIndex >= -1 && data.simSlotIndex <= 4 &&
+        data.simDisplayName is string && data.simDisplayName.size() >= 1 && data.simDisplayName.size() <= 100 &&
+        data.segmentCount is int && data.segmentCount >= 1 && data.segmentCount <= 30 &&
+        data.status is string && data.status in ['PENDING', 'SENDING', 'SENT_TO_NETWORK', 'DELIVERED', 'FAILED'] &&
+        data.errorMessage is string && data.errorMessage.size() <= 300 &&
+        data.attemptCount is int && data.attemptCount >= 0 && data.attemptCount <= 50 &&
+        data.sentDateTime is string && data.sentDateTime.size() >= 4 && data.sentDateTime.size() <= 40 &&
+        data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 128 &&
+        data.sentByName is string && data.sentByName.size() >= 1 && data.sentByName.size() <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSocietyMessage(data) {
+      return data.keys().hasAll([
+          'messageCode', 'title', 'body', 'targetType', 'deliveryMode',
+          'recipientCount', 'recipientUids', 'attachmentName', 'attachmentDataUri',
+          'senderId', 'senderName', 'sentDateTime', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'messageCode', 'title', 'body', 'targetType', 'deliveryMode',
+          'recipientCount', 'recipientUids', 'attachmentName', 'attachmentDataUri',
+          'senderId', 'senderName', 'sentDateTime', 'createdAt', 'updatedAt'
+        ]) &&
+        data.messageCode is string && data.messageCode.size() >= 4 && data.messageCode.size() <= 48 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+        data.targetType is string && data.targetType in ['INDIVIDUAL', 'GROUP', 'ALL_ACTIVE'] &&
+        data.deliveryMode is string && data.deliveryMode in ['SIM_SMS_ONLY', 'INTERNET_ONLY', 'BOTH'] &&
+        data.recipientCount is int && data.recipientCount >= 1 && data.recipientCount <= 1000 &&
+        data.recipientUids is list && data.recipientUids.size() <= 500 &&
+        data.attachmentName is string && data.attachmentName.size() <= 160 &&
+        data.attachmentDataUri is string && data.attachmentDataUri.size() <= 120000 &&
+        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.sentDateTime is string && data.sentDateTime.size() >= 4 && data.sentDateTime.size() <= 40 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserInboxNotification(data) {
+      return data.keys().hasAll([
+          'notificationCode', 'messageId', 'recipientUserId', 'recipientMemberId',
+          'recipientMemberCode', 'recipientName', 'title', 'body', 'preview',
+          'attachmentName', 'attachmentDataUri', 'senderId', 'senderName',
+          'targetType', 'deliveryMode', 'read', 'readAtDateTime', 'sentDateTime',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'notificationCode', 'messageId', 'recipientUserId', 'recipientMemberId',
+          'recipientMemberCode', 'recipientName', 'title', 'body', 'preview',
+          'attachmentName', 'attachmentDataUri', 'senderId', 'senderName',
+          'targetType', 'deliveryMode', 'read', 'readAtDateTime', 'sentDateTime',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.notificationCode is string && data.notificationCode.size() >= 4 && data.notificationCode.size() <= 128 &&
+        data.messageId is string && data.messageId.size() >= 4 && data.messageId.size() <= 48 &&
+        data.recipientUserId is string && data.recipientUserId.size() >= 1 && data.recipientUserId.size() <= 128 &&
+        data.recipientMemberId is string && data.recipientMemberId.size() <= 128 &&
+        data.recipientMemberCode is string && data.recipientMemberCode.size() <= 32 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+        data.preview is string && data.preview.size() <= 240 &&
+        data.attachmentName is string && data.attachmentName.size() <= 160 &&
+        data.attachmentDataUri is string && data.attachmentDataUri.size() <= 120000 &&
+        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.targetType is string && data.targetType in ['INDIVIDUAL', 'GROUP', 'ALL_ACTIVE'] &&
+        data.deliveryMode is string && data.deliveryMode in ['SIM_SMS_ONLY', 'INTERNET_ONLY', 'BOTH'] &&
+        data.read is bool &&
+        data.readAtDateTime is string && data.readAtDateTime.size() <= 40 &&
+        data.sentDateTime is string && data.sentDateTime.size() >= 4 && data.sentDateTime.size() <= 40 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeviceToken(data) {
+      return data.keys().hasAll([
+          'userId', 'memberCode', 'userName', 'userRole', 'fcmToken',
+          'platform', 'deviceModel', 'notificationsEnabled', 'active',
+          'lastRefreshedDateTime', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'memberCode', 'userName', 'userRole', 'fcmToken',
+          'platform', 'deviceModel', 'notificationsEnabled', 'active',
+          'lastRefreshedDateTime', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.memberCode is string && data.memberCode.size() <= 32 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.userRole is string && data.userRole in ['SUPER_ADMIN', 'MEMBER'] &&
+        data.fcmToken is string && data.fcmToken.size() >= 10 && data.fcmToken.size() <= 512 &&
+        data.platform is string && data.platform in ['ANDROID'] &&
+        data.deviceModel is string && data.deviceModel.size() <= 120 &&
+        data.notificationsEnabled is bool &&
+        data.active is bool &&
+        data.lastRefreshedDateTime is string && data.lastRefreshedDateTime.size() >= 4 && data.lastRefreshedDateTime.size() <= 40 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessageDeliveryStatus(data) {
+      return data.keys().hasAll([
+          'deliveryId', 'messageId', 'recipientUserId', 'recipientMemberId',
+          'recipientMemberCode', 'recipientName', 'phoneNumber', 'channel',
+          'status', 'detailMessage', 'fcmTokenAvailable', 'updatedDateTime',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deliveryId', 'messageId', 'recipientUserId', 'recipientMemberId',
+          'recipientMemberCode', 'recipientName', 'phoneNumber', 'channel',
+          'status', 'detailMessage', 'fcmTokenAvailable', 'updatedDateTime',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.deliveryId is string && data.deliveryId.size() >= 4 && data.deliveryId.size() <= 128 &&
+        data.messageId is string && data.messageId.size() >= 4 && data.messageId.size() <= 48 &&
+        data.recipientUserId is string && data.recipientUserId.size() <= 128 &&
+        data.recipientMemberId is string && data.recipientMemberId.size() <= 128 &&
+        data.recipientMemberCode is string && data.recipientMemberCode.size() <= 32 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 30 &&
+        data.channel is string && data.channel in ['INTERNET_INBOX', 'FCM_PUSH', 'SIM_SMS'] &&
+        data.status is string && data.status in [
+          'STORED_ON_SERVER', 'DELIVERED_TO_APP', 'READ', 'NO_APP_ACCOUNT',
+          'QUEUED_FOR_PUSH', 'FCM_ACCEPTED', 'PUSH_DISPLAYED', 'PUSH_FAILED', 'NO_FCM_TOKEN',
+          'PENDING', 'SENDING', 'SENT_TO_NETWORK', 'DELIVERED', 'FAILED', 'NO_PHONE'
+        ] &&
+        data.detailMessage is string && data.detailMessage.size() <= 300 &&
+        data.fcmTokenAvailable is bool &&
+        data.updatedDateTime is string && data.updatedDateTime.size() >= 4 && data.updatedDateTime.size() <= 40 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMediaPost(data) {
+      return data.keys().hasAll([
+          'mediaCode', 'title', 'description', 'category', 'status', 'published',
+          'pinned', 'audienceType', 'targetMemberUids', 'publishedAudienceKeys',
+          'mediaUrls', 'storagePaths', 'fileNames', 'mimeTypes', 'storageBackend',
+          'sendAnnouncement', 'authorId', 'authorName', 'uploadDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'mediaCode', 'title', 'description', 'category', 'status', 'published',
+          'pinned', 'audienceType', 'targetMemberUids', 'publishedAudienceKeys',
+          'mediaUrls', 'storagePaths', 'fileNames', 'mimeTypes', 'storageBackend',
+          'sendAnnouncement', 'authorId', 'authorName', 'uploadDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.mediaCode is string && data.mediaCode.size() >= 4 && data.mediaCode.size() <= 48 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.category is string && data.category in ['PHOTO', 'POSTER', 'NOTICE', 'EVENT', 'ANNOUNCEMENT', 'DOCUMENT'] &&
+        data.status is string && data.status in ['PUBLISHED', 'DRAFT'] &&
+        data.published is bool &&
+        data.published == (data.status == 'PUBLISHED') &&
+        data.pinned is bool &&
+        data.audienceType is string && data.audienceType in ['ALL', 'SELECTED'] &&
+        data.targetMemberUids is list && data.targetMemberUids.size() <= 500 &&
+        data.publishedAudienceKeys is list && data.publishedAudienceKeys.size() <= 500 &&
+        (
+          (!data.published && data.publishedAudienceKeys.size() == 0) ||
+          (data.published && data.audienceType == 'ALL' && data.publishedAudienceKeys.size() == 1 && data.publishedAudienceKeys[0] == 'ALL') ||
+          (data.published && data.audienceType == 'SELECTED' && data.publishedAudienceKeys.size() >= 1 && !('ALL' in data.publishedAudienceKeys))
+        ) &&
+        data.mediaUrls is list && data.mediaUrls.size() >= 1 && data.mediaUrls.size() <= 6 &&
+        data.storagePaths is list && data.storagePaths.size() <= 6 &&
+        data.fileNames is list && data.fileNames.size() <= 6 &&
+        data.mimeTypes is list && data.mimeTypes.size() <= 6 &&
+        data.storageBackend is string && data.storageBackend in ['FIREBASE_STORAGE', 'FIRESTORE_INLINE_FALLBACK'] &&
+        data.sendAnnouncement is bool &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.uploadDate is string && data.uploadDate.size() >= 4 && data.uploadDate.size() <= 40 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMediaComment(data) {
+      return data.keys().hasAll([
+          'commentCode', 'mediaId', 'mediaTitle', 'authorId', 'authorMemberDocId',
+          'authorName', 'authorMemberCode', 'authorRole', 'text', 'edited',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'commentCode', 'mediaId', 'mediaTitle', 'authorId', 'authorMemberDocId',
+          'authorName', 'authorMemberCode', 'authorRole', 'text', 'edited',
+          'parentCommentId', 'replyToAuthorName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.commentCode is string && data.commentCode.size() >= 4 && data.commentCode.size() <= 64 &&
+        isValidId(data.mediaId) &&
+        data.mediaTitle is string && data.mediaTitle.size() <= 160 &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorMemberDocId is string && data.authorMemberDocId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.authorMemberCode is string && data.authorMemberCode.size() >= 2 && data.authorMemberCode.size() <= 32 &&
+        data.authorRole is string && data.authorRole in ['SUPER_ADMIN', 'MEMBER'] &&
+        isSafeCommentText(data.text) &&
+        data.edited is bool &&
+        (!('parentCommentId' in data) || (data.parentCommentId is string && data.parentCommentId.size() <= 128)) &&
+        (!('replyToAuthorName' in data) || (data.replyToAuthorName is string && data.replyToAuthorName.size() <= 100)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // 4. Collection Rules
+
+    // Super Admin registry (Strictly Single Exclusive Super Admin — no duplicate admins)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(adminUid) && isValidAdminRecord(incoming()) &&
+        ((isPasswordChangeNotPending() && hasSuperAdminClaim()) || isPrimarySuperAdminEmail()) &&
+        adminUid == request.auth.uid &&
+        incoming().uid == adminUid &&
+        incoming().grantedBy == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(adminUid) && isValidAdminRecord(incoming()) &&
+        adminUid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    function isValidOwnerMemberUpdate(memberId) {
+      return (memberId == request.auth.uid || resource.data.get('userId', '') == request.auth.uid) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'phone', 'normalizedPhone', 'address', 'photoUrl',
+          'presentAddress', 'permanentAddress', 'occupation', 'nidNumber',
+          'dateOfBirth', 'fatherName', 'motherName',
+          'email', 'normalizedEmail', 'accountLinked', 'updatedAt'
+        ]) &&
+        isBoundedStr(request.resource.data.get('name', ''), 2, 100) &&
+        optStr(request.resource.data, 'phone') &&
+        optStr(request.resource.data, 'address') &&
+        optMaxStr(request.resource.data, 'photoUrl', 140000) &&
+        optStr(request.resource.data, 'email') &&
+        (request.resource.data.get('accountLinked', null) in [null, true, resource.data.get('accountLinked', null)]) &&
+        isValidTimestamp(request.resource.data.updatedAt) &&
+        (
+          (request.resource.data.get('email', '') == resource.data.get('email', '') &&
+            request.resource.data.get('normalizedEmail', '') == resource.data.get('normalizedEmail', '')) ||
+          (
+            hasVerifiedTokenEmail() &&
+            request.resource.data.get('email', '') is string &&
+            request.resource.data.get('email', '').lower() == request.auth.token.email.lower() &&
+            request.resource.data.get('normalizedEmail', '') == request.auth.token.email.lower()
+          )
+        );
+    }
+
+    function isValidPreCreatedClaimUpdate() {
+      return resource.data.get('role', 'MEMBER') != 'SUPER_ADMIN' &&
+        request.resource.data.userId == request.auth.uid &&
+        (request.resource.data.get('accountLinked', null) in [null, true, resource.data.get('accountLinked', null)]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'userId', 'accountLinked', 'preCreated', 'email', 'normalizedEmail', 'phone', 'normalizedPhone', 'updatedAt'
+        ]) &&
+        optStr(request.resource.data, 'email') &&
+        optStr(request.resource.data, 'phone') &&
+        isValidTimestamp(request.resource.data.updatedAt) && (
+          isMatchingPreCreatedMember(resource.data) ||
+          (resource.data.get('userId', '') == request.auth.uid &&
+            hasVerifiedTokenEmail() &&
+            hasMatchingDocEmail(resource.data, request.auth.token.email.lower()) &&
+            (request.resource.data.get('email', '') == resource.data.get('email', '') ||
+              (request.resource.data.get('email', '') is string && request.resource.data.get('email', '').lower() == request.auth.token.email.lower())) &&
+            (request.resource.data.get('normalizedEmail', '') == resource.data.get('normalizedEmail', '') ||
+              request.resource.data.get('normalizedEmail', '') == request.auth.token.email.lower()))
+        );
+    }
+
+    // Members collection (PII isolated to owner, verified matching Google email, or Super Admin)
+    match /members/{memberId} {
+      allow get: if isSignedIn() && isValidId(memberId) && (
+        isAdmin() ||
+        memberId == request.auth.uid ||
+        existing().get('userId', '') == request.auth.uid ||
+        (hasVerifiedTokenEmail() && hasMatchingDocEmail(existing(), request.auth.token.email.lower())) ||
+        isMatchingPreCreatedMember(existing())
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().userId == request.auth.uid ||
+        (hasVerifiedTokenEmail() && (
+          existing().normalizedEmail == request.auth.token.email.lower() ||
+          existing().email == request.auth.token.email.lower() ||
+          existing().email == request.auth.token.email
+        )) ||
+        isMatchingPreCreatedMember(existing())
+      );
+      allow create: if isSignedIn() && isValidId(memberId) && isValidMember(incoming()) && (
+        isAdmin() ||
+        (
+          memberId == request.auth.uid &&
+          incoming().userId == request.auth.uid &&
+          incoming().role == 'MEMBER' &&
+          incoming().status == 'PENDING' &&
+          incoming().totalSavings == 0 &&
+          incoming().totalLoanTaken == 0 &&
+          incoming().totalLoanRepaid == 0 &&
+          incoming().get('scheduledSavingsDue', 0) == 0 &&
+          incoming().get('pendingFineAmount', 0) == 0 &&
+          incoming().get('specialPayableEnabled', false) == false &&
+          incoming().get('commentsDisabled', false) == false &&
+          incoming().get('membershipValidityType', '') in ['', 'NONE'] &&
+          incoming().get('membershipDurationValue', 0) == 0 &&
+          incoming().get('membershipStartDate', '') == '' &&
+          incoming().get('membershipExpiryDate', '') == '' &&
+          incoming().get('membershipRenewedCount', 0) == 0 &&
+          incoming().get('membershipLastRenewedAt', '') == '' &&
+          incoming().get('membershipHistory', []).size() == 0
+        )
+      );
+      allow update: if isSignedIn() && isValidId(memberId) &&
+        (!('createdAt' in resource.data) || request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)) && (
+          (isAdmin() && isValidMemberAdminUpdate()) ||
+          isValidOwnerMemberUpdate(memberId) ||
+          isValidPreCreatedClaimUpdate()
+        );
+      allow delete: if isAdmin() && isValidId(memberId) &&
+        memberId != request.auth.uid &&
+        existing().get('userId', '') != request.auth.uid &&
+        existing().get('role', 'MEMBER') != 'SUPER_ADMIN';
+    }
+
+    // Savings deposits & withdrawals (Admin write only; member read own only when homepage enabled)
+    match /savings_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(txId) && isValidSavingsTransaction(incoming()) &&
+        isAdmin() &&
+        incoming().recordedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if isSignedIn() && isValidId(txId) && isValidSavingsTransaction(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // Loans (Admin full control; Member can read own and create PENDING only when homepage enabled)
+    match /loans/{loanId} {
+      allow get: if isSignedIn() && isValidId(loanId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(loanId) && isValidLoan(incoming()) &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId)) && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            incoming().memberUserId == request.auth.uid &&
+            incoming().status == 'PENDING' &&
+            incoming().paidAmount == 0 &&
+            !('approvedBy' in incoming())
+          )
+        );
+      allow update: if isSignedIn() && isValidId(loanId) && isValidLoan(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            existing().memberUserId == request.auth.uid &&
+            existing().status in ['APPROVED', 'ACTIVE', 'OVERDUE', 'COMPLETED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberReceiptConfirmed', 'memberReceiptConfirmedAt', 'updatedAt']) &&
+            incoming().memberReceiptConfirmed == true
+          )
+        );
+      allow delete: if isAdmin() && isValidId(loanId);
+    }
+
+    // Loan repayments (Admin write only; member read own only when homepage enabled)
+    match /loan_repayments/{repaymentId} {
+      allow get: if isSignedIn() && isValidId(repaymentId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(repaymentId) && isValidLoanRepayment(incoming()) &&
+        isAdmin() &&
+        incoming().recordedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/loans/$(incoming().loanId));
+      allow update: if isSignedIn() && isValidId(repaymentId) && isValidLoanRepayment(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(repaymentId);
+    }
+
+    // Society Expenses (Super Admin only)
+    match /expenses/{expenseId} {
+      allow get: if isAdmin() && isValidId(expenseId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(expenseId) && isValidExpense(incoming()) &&
+        isAdmin() &&
+        incoming().recordedBy == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(expenseId) && isValidExpense(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(expenseId);
+    }
+
+    // Member Requests (Loan / Withdrawal / Other)
+    match /member_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(requestId) && isValidMemberRequest(incoming()) &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId)) && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            incoming().memberUserId == request.auth.uid &&
+            incoming().status == 'PENDING' &&
+            incoming().adminComment == '' &&
+            !('reviewedBy' in incoming())
+          )
+        );
+      allow update: if isSignedIn() && isValidId(requestId) && isValidMemberRequest(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Notifications & Announcements
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (
+          existing().targetUserId == request.auth.uid ||
+          existing().targetUserId == 'ALL'
+        ))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (
+          existing().targetUserId == request.auth.uid ||
+          existing().targetUserId == 'ALL'
+        ))
+      );
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        isAdmin() &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            (existing().targetUserId == request.auth.uid || existing().targetUserId == 'ALL') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // Recent Updates Feed
+    match /updates/{updateId} {
+      allow get: if isSignedIn() && isValidId(updateId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().published == true)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().published == true)
+      );
+      allow create: if isSignedIn() && isValidId(updateId) && isValidSocietyUpdate(incoming()) &&
+        isAdmin() &&
+        incoming().authorId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(updateId) && isValidSocietyUpdate(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(updateId);
+    }
+
+    // Society Settings (Singleton 'general')
+    match /society_settings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'general';
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && settingId == 'general' &&
+        isAdmin() &&
+        incoming().updatedBy == request.auth.uid &&
+        isValidSocietySettings(incoming());
+      allow update: if isSignedIn() && settingId == 'general' &&
+        isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        isValidSocietySettings(incoming());
+      allow delete: if false;
+    }
+
+    // Immutable Audit Logs
+    match /activity_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidActivityLog(incoming()) &&
+        incoming().actorId == request.auth.uid && (
+          isAdmin() ||
+          incoming().actorRole == 'MEMBER'
+        );
+      allow update, delete: if false;
+    }
+
+    // Fixed Deposit Receipt (FDR) Accounts (Admin write with immutable financial lock; Member read own only when homepage enabled)
+    match /fdr_accounts/{fdrId} {
+      allow get: if isSignedIn() && isValidId(fdrId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(fdrId) && isValidFdrAccount(incoming()) &&
+        isAdmin() &&
+        incoming().fdrAccountNumber == fdrId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().status in ['ACTIVE', 'MATURED'] &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if isSignedIn() && isValidId(fdrId) && isValidFdrAccount(incoming()) &&
+        isAdmin() &&
+        existing().status in ['ACTIVE', 'MATURED'] &&
+        incoming().fdrAccountNumber == existing().fdrAccountNumber &&
+        incoming().memberId == existing().memberId &&
+        incoming().memberUserId == existing().memberUserId &&
+        incoming().memberCode == existing().memberCode &&
+        incoming().memberName == existing().memberName &&
+        incoming().depositAmount == existing().depositAmount &&
+        incoming().openingDate == existing().openingDate &&
+        incoming().maturityDate == existing().maturityDate &&
+        incoming().durationMonths == existing().durationMonths &&
+        incoming().annualInterestRate == existing().annualInterestRate &&
+        incoming().profitCalculationMethod == existing().profitCalculationMethod &&
+        incoming().expectedProfit == existing().expectedProfit &&
+        incoming().maturityAmount == existing().maturityAmount &&
+        incoming().paymentMethod == existing().paymentMethod &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdByName == existing().createdByName &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(fdrId);
+    }
+
+    // Direct SIM SMS History (Strictly Super Admin ONLY - protects phone numbers & messages)
+    match /sms_logs/{smsId} {
+      allow get: if isAdmin() && isValidId(smsId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(smsId) && isValidSmsLog(incoming()) &&
+        isAdmin() &&
+        incoming().smsCode == smsId &&
+        incoming().sentBy == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(smsId) && isValidSmsLog(incoming()) &&
+        isAdmin() &&
+        incoming().smsCode == existing().smsCode &&
+        incoming().phoneNumber == existing().phoneNumber &&
+        incoming().message == existing().message &&
+        incoming().sentBy == existing().sentBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // Master Internet / Combined Messages (Super Admin create/manage; addressed members get only when homepage enabled)
+    match /messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (
+          request.auth.uid in existing().recipientUids ||
+          existing().targetType == 'ALL_ACTIVE'
+        ))
+      );
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(messageId) && isValidSocietyMessage(incoming()) &&
+        isAdmin() &&
+        incoming().messageCode == messageId &&
+        incoming().senderId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(messageId) && isValidSocietyMessage(incoming()) &&
+        isAdmin() &&
+        incoming().messageCode == existing().messageCode &&
+        incoming().senderId == existing().senderId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // Per-Member Private Inbox Messages & Notification Center (Strict recipientUserId isolation)
+    match /user_notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().recipientUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().recipientUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidUserInboxNotification(incoming()) &&
+        isAdmin() &&
+        incoming().notificationCode == notificationId &&
+        incoming().senderId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidUserInboxNotification(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().notificationCode == existing().notificationCode &&
+        incoming().messageId == existing().messageId &&
+        incoming().recipientUserId == existing().recipientUserId && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            existing().recipientUserId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read', 'readAtDateTime', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // FCM Device Tokens (User manages own tokens; Super Admin reads for push readiness)
+    match /device_tokens/{tokenId} {
+      allow get: if isSignedIn() && isValidId(tokenId) && (
+        isAdmin() ||
+        existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().userId == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(tokenId) && isValidDeviceToken(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(tokenId) && isValidDeviceToken(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          existing().userId == request.auth.uid
+        );
+      allow delete: if isSignedIn() && isValidId(tokenId) && (
+        isAdmin() ||
+        existing().userId == request.auth.uid
+      );
+    }
+
+    // Per-Recipient Independent Delivery Tracking (INTERNET_INBOX / FCM_PUSH / SIM_SMS)
+    match /message_delivery_status/{deliveryId} {
+      allow get: if isSignedIn() && isValidId(deliveryId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().recipientUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().recipientUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(deliveryId) && isValidMessageDeliveryStatus(incoming()) &&
+        isAdmin() &&
+        incoming().deliveryId == deliveryId;
+      allow update: if isSignedIn() && isValidId(deliveryId) && isValidMessageDeliveryStatus(incoming()) &&
+        incoming().deliveryId == existing().deliveryId &&
+        incoming().messageId == existing().messageId &&
+        incoming().channel == existing().channel &&
+        incoming().recipientUserId == existing().recipientUserId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            existing().recipientUserId == request.auth.uid &&
+            existing().channel in ['INTERNET_INBOX', 'FCM_PUSH'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'detailMessage', 'updatedDateTime', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(deliveryId);
+    }
+
+    // Admin Media Gallery & Global Announcement Images
+    // Strictly Super Admin write/edit/delete; Authenticated members read published audience-scoped posts only when homepage enabled
+    match /media_gallery/{mediaId} {
+      allow get: if isSignedIn() && isValidId(mediaId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (
+          'ALL' in existing().publishedAudienceKeys ||
+          request.auth.uid in existing().publishedAudienceKeys
+        ))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (
+          'ALL' in existing().publishedAudienceKeys ||
+          request.auth.uid in existing().publishedAudienceKeys
+        ))
+      );
+      allow create: if isSignedIn() && isValidId(mediaId) && isValidMediaPost(incoming()) &&
+        isAdmin() &&
+        incoming().mediaCode == mediaId &&
+        incoming().authorId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(mediaId) && isValidMediaPost(incoming()) &&
+        isAdmin() &&
+        incoming().mediaCode == existing().mediaCode &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(mediaId);
+    }
+
+    // Media Gallery Comments (Real-time member comments with anti-XSS, Member ID verification, and Admin moderation)
+    match /media_comments/{commentId} {
+      allow get: if isSignedIn() && isValidId(commentId) && (
+        isAdmin() ||
+        isMemberHomepageEnabled()
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        isMemberHomepageEnabled()
+      );
+      allow create: if isSignedIn() && isValidId(commentId) && isValidMediaComment(incoming()) &&
+        incoming().commentCode == commentId &&
+        incoming().authorId == request.auth.uid &&
+        exists(/databases/$(database)/documents/media_gallery/$(incoming().mediaId)) && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            areMediaCommentsEnabled() &&
+            incoming().authorRole == 'MEMBER' &&
+            incoming().edited == false &&
+            get(/databases/$(database)/documents/media_gallery/$(incoming().mediaId)).data.published == true &&
+            isValidId(incoming().authorMemberDocId) &&
+            exists(/databases/$(database)/documents/members/$(incoming().authorMemberDocId)) &&
+            get(/databases/$(database)/documents/members/$(incoming().authorMemberDocId)).data.userId == request.auth.uid &&
+            get(/databases/$(database)/documents/members/$(incoming().authorMemberDocId)).data.status == 'ACTIVE' &&
+            get(/databases/$(database)/documents/members/$(incoming().authorMemberDocId)).data.memberCode == incoming().authorMemberCode &&
+            get(/databases/$(database)/documents/members/$(incoming().authorMemberDocId)).data.get('commentsDisabled', false) != true
+          )
+        );
+      allow update: if isSignedIn() && isValidId(commentId) && isValidMediaComment(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().commentCode == existing().commentCode &&
+        incoming().mediaId == existing().mediaId &&
+        incoming().authorId == existing().authorId &&
+        incoming().authorMemberDocId == existing().authorMemberDocId &&
+        incoming().authorMemberCode == existing().authorMemberCode &&
+        incoming().authorRole == existing().authorRole && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            areMediaCommentsEnabled() &&
+            existing().authorId == request.auth.uid &&
+            isValidId(existing().authorMemberDocId) &&
+            exists(/databases/$(database)/documents/members/$(existing().authorMemberDocId)) &&
+            get(/databases/$(database)/documents/members/$(existing().authorMemberDocId)).data.get('commentsDisabled', false) != true &&
+            incoming().edited == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(commentId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().authorId == request.auth.uid)
+      );
+    }
+
+    // Server-Only Authentication Stores (Trusted Backend Admin SDK ONLY - ZERO client access)
+    match /auth_credentials/{uid} {
+      allow read, write: if false;
+    }
+
+    match /auth_phones/{phone} {
+      allow read, write: if false;
+    }
+
+    match /auth_usernames/{username} {
+      allow read, write: if false;
+    }
+
+    match /auth_rate_limits/{rateKey} {
+      allow read, write: if false;
+    }
+
+    // Admin-Verified Password Reset Requests (Submitted via Trusted Backend; reviewed by Super Admin)
+    match /password_reset_requests/{requestId} {
+      allow get: if isAdmin() && isValidId(requestId);
+      allow list: if isAdmin();
+      allow create: if false;
+      allow update: if isAdmin() && isValidId(requestId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'handledBy', 'updatedAt']) &&
+        incoming().status in ['PENDING', 'COMPLETED', 'REJECTED'];
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    function isValidMemberApplication(data) {
+      return data.keys().hasAll([
+          'applicationCode', 'applicantUid', 'fullName', 'email', 'normalizedEmail',
+          'phone', 'normalizedPhone', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'applicationCode', 'applicantUid', 'fullName', 'username', 'normalizedUsername',
+          'email', 'normalizedEmail', 'phone', 'normalizedPhone',
+          'photoUrl', 'authProvider', 'address', 'occupation', 'notes',
+          'status', 'rejectionReason', 'approvedMemberUid', 'approvedMemberCode',
+          'reviewedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.applicationCode is string && data.applicationCode.size() >= 3 && data.applicationCode.size() <= 40 &&
+        data.applicantUid is string && data.applicantUid.size() >= 1 && data.applicantUid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.normalizedEmail is string && data.normalizedEmail.size() >= 3 && data.normalizedEmail.size() <= 120 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.normalizedPhone is string && data.normalizedPhone.size() <= 30 &&
+        optStr(data, 'username') &&
+        optStr(data, 'normalizedUsername') &&
+        optStr(data, 'photoUrl') &&
+        (!('photoUrl' in data) || data.photoUrl == null || data.photoUrl.size() <= 2048) &&
+        optStr(data, 'authProvider') &&
+        optStr(data, 'address') &&
+        (!('address' in data) || data.address == null || data.address.size() <= 250) &&
+        optStr(data, 'occupation') &&
+        (!('occupation' in data) || data.occupation == null || data.occupation.size() <= 100) &&
+        optStr(data, 'notes') &&
+        (!('notes' in data) || data.notes == null || data.notes.size() <= 500) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        optStr(data, 'rejectionReason') &&
+        (!('rejectionReason' in data) || data.rejectionReason == null || data.rejectionReason.size() <= 300) &&
+        optStr(data, 'approvedMemberUid') &&
+        optStr(data, 'approvedMemberCode') &&
+        optStr(data, 'reviewedBy') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Member Applications (Verified Google self-applications readable by own applicant & Admin; reviewed by Admin)
+    match /member_applications/{applicationId} {
+      allow get: if (isAdmin() && isValidId(applicationId)) || (
+        isSignedIn() && isValidId(applicationId) && (
+          existing().get('applicantUid', '') == request.auth.uid ||
+          (hasVerifiedTokenEmail() &&
+            existing().get('normalizedEmail', '') is string &&
+            existing().get('normalizedEmail', '') == request.auth.token.email.lower())
+        )
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.applicantUid == request.auth.uid ||
+          (hasVerifiedTokenEmail() && resource.data.normalizedEmail == request.auth.token.email.lower())
+        )
+      );
+      allow create: if isSignedIn() && isValidId(applicationId) &&
+        hasVerifiedTokenEmail() &&
+        isValidMemberApplication(incoming()) &&
+        incoming().applicantUid == request.auth.uid &&
+        incoming().normalizedEmail == request.auth.token.email.lower() &&
+        incoming().status == 'PENDING' &&
+        incoming().get('rejectionReason', '') == '' &&
+        incoming().get('approvedMemberUid', '') == '' &&
+        incoming().get('approvedMemberCode', '') == '' &&
+        incoming().get('reviewedBy', '') == '';
+      allow update: if isAdmin() && isValidId(applicationId) &&
+        isValidMemberApplication(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(applicationId);
+    }
+
+    // 5. New Module Validation Helpers & Collections
+
+    function isValidAreaRecord(data) {
+      return data.keys().hasAll([
+          'areaCode', 'name', 'active', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'areaCode', 'name', 'upazilaOrZone', 'description', 'collectorName',
+          'active', 'createdBy', 'updatedBy', 'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.areaCode is string && data.areaCode.size() >= 2 && data.areaCode.size() <= 40 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        (!('upazilaOrZone' in data) || (data.upazilaOrZone is string && data.upazilaOrZone.size() <= 100)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        (!('collectorName' in data) || (data.collectorName is string && data.collectorName.size() <= 100)) &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommitteeMember(data) {
+      return data.keys().hasAll([
+          'committeeCode', 'name', 'designation', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'committeeCode', 'memberId', 'memberCode', 'name', 'designation', 'phone',
+          'termStart', 'termEnd', 'responsibilities', 'active', 'createdBy',
+          'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.committeeCode is string && data.committeeCode.size() >= 2 && data.committeeCode.size() <= 40 &&
+        (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128)) &&
+        (!('memberCode' in data) || (data.memberCode is string && data.memberCode.size() <= 32)) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.designation is string && data.designation.size() >= 2 && data.designation.size() <= 100 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('termStart' in data) || (data.termStart is string && data.termStart.size() <= 24)) &&
+        (!('termEnd' in data) || (data.termEnd is string && data.termEnd.size() <= 24)) &&
+        (!('responsibilities' in data) || (data.responsibilities is string && data.responsibilities.size() <= 300)) &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSocietyProduct(data) {
+      return data.keys().hasAll([
+          'productCode', 'productType', 'name', 'interestOrProfitRate',
+          'minAmount', 'maxAmount', 'durationMonths', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productCode', 'productType', 'name', 'interestOrProfitRate',
+          'minAmount', 'maxAmount', 'durationMonths', 'active', 'description',
+          'createdBy', 'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.productCode is string && data.productCode.size() >= 2 && data.productCode.size() <= 40 &&
+        data.productType is string && data.productType in ['SAVINGS', 'LOAN', 'FDR', 'DPS'] &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.interestOrProfitRate is number && data.interestOrProfitRate >= 0 && data.interestOrProfitRate <= 100 &&
+        data.minAmount is number && data.minAmount >= 0 &&
+        data.maxAmount is number && data.maxAmount >= data.minAmount &&
+        data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 360 &&
+        data.active is bool &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWelfareTransaction(data) {
+      return data.keys().hasAll([
+          'txCode', 'entryType', 'amount', 'paymentMethod', 'entryDate',
+          'purpose', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'txCode', 'entryType', 'memberId', 'memberName', 'memberCode',
+          'amount', 'paymentMethod', 'entryDate', 'purpose',
+          'recordedBy', 'recordedByName', 'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.txCode is string && data.txCode.size() >= 3 && data.txCode.size() <= 40 &&
+        data.entryType is string && data.entryType in ['CONTRIBUTION', 'GRANT'] &&
+        (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128)) &&
+        (!('memberName' in data) || (data.memberName is string && data.memberName.size() <= 100)) &&
+        (!('memberCode' in data) || (data.memberCode is string && data.memberCode.size() <= 32)) &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isPaymentMethod(data.paymentMethod) &&
+        data.entryDate is string && data.entryDate.size() >= 4 && data.entryDate.size() <= 20 &&
+        data.purpose is string && data.purpose.size() >= 2 && data.purpose.size() <= 300 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 100 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBankAccount(data) {
+      return data.keys().hasAll([
+          'accountCode', 'bankName', 'accountNumber', 'accountHolderName',
+          'accountType', 'currentBalance', 'active', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'accountCode', 'bankName', 'branchName', 'accountNumber', 'accountHolderName',
+          'accountType', 'currentBalance', 'active', 'notes', 'updatedBy',
+          'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.accountCode is string && data.accountCode.size() >= 2 && data.accountCode.size() <= 40 &&
+        data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 120 &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 100)) &&
+        data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 50 &&
+        data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 100 &&
+        data.accountType is string && data.accountType in ['SAVINGS', 'CURRENT', 'FDR'] &&
+        data.currentBalance is number && data.currentBalance >= 0 && data.currentBalance <= 1000000000 &&
+        data.active is bool &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBankTransaction(data) {
+      return data.keys().hasAll([
+          'txCode', 'bankAccountId', 'bankName', 'accountNumber',
+          'entryType', 'amount', 'entryDate', 'description', 'recordedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'txCode', 'bankAccountId', 'bankName', 'accountNumber',
+          'entryType', 'amount', 'entryDate', 'referenceNumber', 'description',
+          'recordedBy', 'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.txCode is string && data.txCode.size() >= 3 && data.txCode.size() <= 40 &&
+        isValidId(data.bankAccountId) &&
+        data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 120 &&
+        data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 50 &&
+        data.entryType is string && data.entryType in ['DEPOSIT', 'WITHDRAWAL'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 500000000 &&
+        data.entryDate is string && data.entryDate.size() >= 4 && data.entryDate.size() <= 20 &&
+        (!('referenceNumber' in data) || (data.referenceNumber is string && data.referenceNumber.size() <= 80)) &&
+        data.description is string && data.description.size() <= 300 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStaffSalary(data) {
+      return data.keys().hasAll([
+          'salaryCode', 'staffName', 'designation', 'salaryMonth',
+          'baseAmount', 'bonusAmount', 'deductionAmount', 'netAmount',
+          'paymentMethod', 'paymentDate', 'status', 'recordedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'salaryCode', 'staffName', 'designation', 'phone', 'salaryMonth',
+          'baseAmount', 'bonusAmount', 'deductionAmount', 'netAmount',
+          'paymentMethod', 'paymentDate', 'status', 'notes', 'recordedBy',
+          'clientMutationId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.salaryCode is string && data.salaryCode.size() >= 3 && data.salaryCode.size() <= 40 &&
+        data.staffName is string && data.staffName.size() >= 2 && data.staffName.size() <= 100 &&
+        data.designation is string && data.designation.size() >= 2 && data.designation.size() <= 100 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        data.salaryMonth is string && data.salaryMonth.size() >= 4 && data.salaryMonth.size() <= 20 &&
+        data.baseAmount is number && data.baseAmount >= 0 && data.baseAmount <= 100000000 &&
+        data.bonusAmount is number && data.bonusAmount >= 0 && data.bonusAmount <= 100000000 &&
+        data.deductionAmount is number && data.deductionAmount >= 0 && data.deductionAmount <= 100000000 &&
+        data.netAmount is number && data.netAmount >= 0 && data.netAmount <= 100000000 &&
+        isPaymentMethod(data.paymentMethod) &&
+        data.paymentDate is string && data.paymentDate.size() >= 4 && data.paymentDate.size() <= 20 &&
+        data.status is string && data.status in ['PAID', 'PENDING'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFinancialAdjustment(data) {
+      return data.keys().hasAll([
+          'adjustmentCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'targetBucket', 'direction', 'amount', 'reason', 'adjustedDate',
+          'approvedBy', 'approvedByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'adjustmentCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'targetBucket', 'direction', 'amount', 'reason', 'adjustedDate',
+          'approvedBy', 'approvedByName', 'clientMutationId', 'createdAt'
+        ]) &&
+        data.adjustmentCode is string && data.adjustmentCode.size() >= 3 && data.adjustmentCode.size() <= 40 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.targetBucket is string && data.targetBucket in ['SAVINGS', 'LOAN_TAKEN', 'LOAN_REPAID'] &&
+        data.direction is string && data.direction in ['INCREASE', 'DECREASE'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 300 &&
+        data.adjustedDate is string && data.adjustedDate.size() >= 4 && data.adjustedDate.size() <= 20 &&
+        data.approvedBy is string && data.approvedBy.size() >= 1 && data.approvedBy.size() <= 128 &&
+        data.approvedByName is string && data.approvedByName.size() >= 1 && data.approvedByName.size() <= 100 &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    match /areas/{areaId} {
+      allow get, list: if isAdmin() || (isSignedIn() && isMemberHomepageEnabled());
+      allow create: if isAdmin() && isValidId(areaId) && isValidAreaRecord(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(areaId) && isValidAreaRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(areaId);
+    }
+
+    match /committee_members/{committeeId} {
+      allow get, list: if isAdmin() || (isSignedIn() && isMemberHomepageEnabled());
+      allow create: if isAdmin() && isValidId(committeeId) && isValidCommitteeMember(incoming()) &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(committeeId) && isValidCommitteeMember(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(committeeId);
+    }
+
+    match /society_products/{productId} {
+      allow get, list: if isAdmin() || (isSignedIn() && isMemberHomepageEnabled());
+      allow create: if isAdmin() && isValidId(productId) && isValidSocietyProduct(incoming()) &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(productId) && isValidSocietyProduct(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    match /welfare_fund/{txId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(txId) && isValidWelfareTransaction(incoming()) &&
+        incoming().recordedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(txId) && isValidWelfareTransaction(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /bank_accounts/{accountId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(accountId) && isValidBankAccount(incoming()) &&
+        incoming().updatedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(accountId) && isValidBankAccount(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(accountId);
+    }
+
+    match /bank_transactions/{txId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(txId) && isValidBankTransaction(incoming()) &&
+        incoming().recordedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/bank_accounts/$(incoming().bankAccountId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /staff_salaries/{salaryId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(salaryId) && isValidStaffSalary(incoming()) &&
+        incoming().recordedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(salaryId) && isValidStaffSalary(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(salaryId);
+    }
+
+    match /financial_adjustments/{adjustmentId} {
+      allow get: if isSignedIn() && isValidId(adjustmentId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isAdmin() && isValidId(adjustmentId) && isValidFinancialAdjustment(incoming()) &&
+        incoming().approvedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adjustmentId);
+    }
+
+    // 6. Online Payment, E-Receipt, Nominee & Admin Push Notification Collections
+
+    function isValidEReceipt(data) {
+      return data.keys().hasAll([
+          'receiptNumber', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'category', 'transactionId', 'paymentMethod', 'amount', 'approvedByAdminName',
+          'status', 'issuedAtText', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'receiptNumber', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'category', 'transactionId', 'paymentMethod', 'amount', 'approvedByAdminName',
+          'status', 'notes', 'issuedAtText', 'createdAt'
+        ]) &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 4 && data.receiptNumber.size() <= 60 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.category is string && data.category in ['SAVINGS_DEPOSIT', 'LOAN_INSTALLMENT', 'FINE_PAYMENT', 'COMBINED_ONLINE_PAYMENT', 'OTHER'] &&
+        data.transactionId is string && data.transactionId.size() >= 2 && data.transactionId.size() <= 80 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 32 &&
+        data.amount is number && data.amount > 0 && data.amount <= 500000000 &&
+        data.approvedByAdminName is string && data.approvedByAdminName.size() >= 1 && data.approvedByAdminName.size() <= 100 &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 32 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.issuedAtText is string && data.issuedAtText.size() >= 4 && data.issuedAtText.size() <= 40 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFinePayment(data) {
+      return data.keys().hasAll([
+          'fineCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'amount', 'paymentMethod', 'paymentDate', 'reason',
+          'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fineCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'amount', 'paymentMethod', 'paymentDate', 'reason', 'remarks',
+          'recordedBy', 'recordedByName', 'receiptNumber', 'paymentRecordId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.fineCode is string && data.fineCode.size() >= 3 && data.fineCode.size() <= 40 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isPaymentMethod(data.paymentMethod) &&
+        data.paymentDate is string && data.paymentDate.size() >= 4 && data.paymentDate.size() <= 20 &&
+        data.reason is string && data.reason.size() <= 200 &&
+        (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 250)) &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 100 &&
+        (!('receiptNumber' in data) || (data.receiptNumber is string && data.receiptNumber.size() <= 60)) &&
+        (!('paymentRecordId' in data) || (data.paymentRecordId is string && data.paymentRecordId.size() <= 80)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNomineeRecord(data) {
+      return data.keys().hasAll([
+          'nomineeCode', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'fullName', 'relation', 'phone', 'address', 'sharePercentage',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomineeCode', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'fullName', 'relation', 'phone', 'address', 'nidNumber', 'photoDataUri',
+          'sharePercentage', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomineeCode is string && data.nomineeCode.size() >= 4 && data.nomineeCode.size() <= 48 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.relation is string && data.relation.size() >= 2 && data.relation.size() <= 60 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30 &&
+        data.address is string && data.address.size() >= 2 && data.address.size() <= 250 &&
+        (!('nidNumber' in data) || (data.nidNumber is string && data.nidNumber.size() <= 40)) &&
+        (!('photoDataUri' in data) || (data.photoDataUri is string && data.photoDataUri.size() <= 140000)) &&
+        data.sharePercentage is number && data.sharePercentage > 0 && data.sharePercentage <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Online Payments: Only Trusted Backend Cloud Functions can create/update; Member reads own; Admin reads & cascade deletes
+    match /payment_transactions/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create, update: if false;
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // Server-Only Duplicate Transaction ID Lock & Push Idempotency Stores
+    match /used_payment_tx_ids/{txKey} {
+      allow read, write: if false;
+    }
+
+    match /notification_dispatch_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    // Digital E-Receipts (Immutable receipts; Member reads own; Admin creates/reads/cascade-deletes)
+    match /e_receipts/{receiptId} {
+      allow get: if isSignedIn() && isValidId(receiptId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isAdmin() && isValidId(receiptId) && isValidEReceipt(incoming()) &&
+        incoming().receiptNumber == receiptId &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(receiptId);
+    }
+
+    // Nominee Records (Max 2 nominees per member; strict owner/Admin isolation)
+    match /nominees/{nomineeId} {
+      allow get: if isSignedIn() && isValidId(nomineeId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(nomineeId) && isValidNomineeRecord(incoming()) &&
+        incoming().nomineeCode == nomineeId &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId)) && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            incoming().memberUserId == request.auth.uid &&
+            get(/databases/$(database)/documents/members/$(incoming().memberId)).data.userId == request.auth.uid
+          )
+        );
+      allow update: if isSignedIn() && isValidId(nomineeId) && isValidNomineeRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().nomineeCode == existing().nomineeCode &&
+        incoming().memberId == existing().memberId &&
+        incoming().memberUserId == existing().memberUserId && (
+          isAdmin() ||
+          (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+        );
+      allow delete: if isSignedIn() && isValidId(nomineeId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+    }
+
+    // Real-Time Admin Push Notification History (Strictly Super Admin ONLY)
+    match /admin_notifications/{notifId} {
+      allow get: if isAdmin() && isValidId(notifId);
+      allow list: if isAdmin();
+      allow create: if false;
+      allow update: if isAdmin() && isValidId(notifId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']) &&
+        incoming().read is bool;
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // Fine Payments Ledger (Immutable; written by Cloud Functions or Admin, read by owner when homepage enabled or Admin)
+    match /fine_payments/{fineId} {
+      allow get: if isSignedIn() && isValidId(fineId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isAdmin() && isValidId(fineId) && isValidFinePayment(incoming()) &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(fineId);
+    }
+
+    function isValidMemberLedgerEntry(data) {
+      return data.keys().hasAll([
+          'entryCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'entryKind', 'direction', 'amount', 'paymentMethod', 'entryDate',
+          'description', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'entryCode', 'memberId', 'memberUserId', 'memberName', 'memberCode',
+          'entryKind', 'direction', 'amount', 'paymentMethod', 'entryDate',
+          'description', 'referenceId', 'recordedBy', 'recordedByName',
+          'updatedBy', 'updatedByName', 'editHistory', 'clientMutationId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.entryCode is string && data.entryCode.size() >= 3 && data.entryCode.size() <= 48 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.entryKind is string && data.entryKind in ['DEPOSIT', 'WITHDRAWAL', 'INSTALLMENT', 'LOAN', 'OTHER'] &&
+        data.direction is string && data.direction in ['CREDIT', 'DEBIT'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isPaymentMethod(data.paymentMethod) &&
+        data.entryDate is string && data.entryDate.size() >= 4 && data.entryDate.size() <= 20 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+        (!('referenceId' in data) || (data.referenceId is string && data.referenceId.size() <= 60)) &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 100 &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 100)) &&
+        (!('editHistory' in data) || (data.editHistory is list && data.editHistory.size() <= 25)) &&
+        (!('clientMutationId' in data) || (data.clientMutationId is string && data.clientMutationId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Digital Money Ledger Custom/Other Entries (Admin full CRUD with audit history; Member reads own only)
+    match /member_ledger_entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isAdmin() && isValidId(entryId) && isValidMemberLedgerEntry(incoming()) &&
+        incoming().entryCode == entryId &&
+        incoming().recordedBy == request.auth.uid &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if isAdmin() && isValidId(entryId) && isValidMemberLedgerEntry(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().entryCode == existing().entryCode &&
+        incoming().memberId == existing().memberId;
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    function isValidSavingsProfitPlan(data) {
+      return data.keys().hasAll([
+          'planCode', 'planName', 'monthlySavings', 'durationValue', 'durationUnit',
+          'totalMonths', 'totalPrincipal', 'profitRatePercent', 'profitAmount',
+          'totalMaturityAmount', 'published', 'status', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'planCode', 'planName', 'monthlySavings', 'durationValue', 'durationUnit',
+          'totalMonths', 'totalPrincipal', 'profitRatePercent', 'profitAmount',
+          'totalMaturityAmount', 'additionalRates', 'notes',
+          'audienceType', 'targetMemberIds', 'targetMemberUids', 'targetMemberCodes', 'targetMemberNames',
+          'targetGroupId', 'targetGroupName', 'publishedAudienceKeys',
+          'published', 'status', 'createdBy', 'createdByName', 'updatedBy', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.planCode is string && data.planCode.size() >= 3 && data.planCode.size() <= 48 &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 120 &&
+        data.monthlySavings is number && data.monthlySavings > 0 && data.monthlySavings <= 100000000 &&
+        data.durationValue is int && data.durationValue >= 1 && data.durationValue <= 1200 &&
+        data.durationUnit is string && data.durationUnit in ['MONTHS', 'YEARS'] &&
+        data.totalMonths is int && data.totalMonths >= 1 && data.totalMonths <= 1200 &&
+        data.totalPrincipal is number && data.totalPrincipal > 0 && data.totalPrincipal <= 100000000000 &&
+        data.profitRatePercent is number && data.profitRatePercent > 0 && data.profitRatePercent <= 200 &&
+        data.profitAmount is number && data.profitAmount >= 0 && data.profitAmount <= 200000000000 &&
+        data.totalMaturityAmount is number && data.totalMaturityAmount >= data.totalPrincipal && data.totalMaturityAmount <= 300000000000 &&
+        (!('additionalRates' in data) || (data.additionalRates is list && data.additionalRates.size() <= 6)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('audienceType' in data) || (data.audienceType is string && data.audienceType in ['ALL', 'SELECTED_MEMBERS', 'SINGLE_MEMBER', 'GROUP'])) &&
+        (!('targetMemberIds' in data) || (data.targetMemberIds is list && data.targetMemberIds.size() <= 250)) &&
+        (!('targetMemberUids' in data) || (data.targetMemberUids is list && data.targetMemberUids.size() <= 500)) &&
+        (!('targetMemberCodes' in data) || (data.targetMemberCodes is list && data.targetMemberCodes.size() <= 250)) &&
+        (!('targetMemberNames' in data) || (data.targetMemberNames is list && data.targetMemberNames.size() <= 250)) &&
+        (!('targetGroupId' in data) || (data.targetGroupId is string && data.targetGroupId.size() <= 64)) &&
+        (!('targetGroupName' in data) || (data.targetGroupName is string && data.targetGroupName.size() <= 100)) &&
+        (!('publishedAudienceKeys' in data) || (
+          data.publishedAudienceKeys is list && data.publishedAudienceKeys.size() <= 500 &&
+          (data.published == true || data.publishedAudienceKeys.size() == 0)
+        )) &&
+        data.published is bool &&
+        data.status is string && data.status in ['PUBLISHED', 'UNPUBLISHED'] &&
+        ((data.published == true && data.status == 'PUBLISHED') || (data.published == false && data.status == 'UNPUBLISHED')) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 100)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function canMemberViewSavingsPlan(planData) {
+      return isMemberHomepageEnabled() &&
+        planData.published == true &&
+        (
+          ('publishedAudienceKeys' in planData && (
+            'ALL' in planData.publishedAudienceKeys ||
+            request.auth.uid in planData.publishedAudienceKeys
+          )) ||
+          (!('publishedAudienceKeys' in planData) && !('audienceType' in planData))
+        );
+    }
+
+    // Admin-Managed Savings & Profit Plans (Admin full CRUD; active members read-only when published & targeted)
+    match /savings_profit_plans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId) && (
+        isAdmin() ||
+        canMemberViewSavingsPlan(existing())
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (
+          'ALL' in existing().publishedAudienceKeys ||
+          request.auth.uid in existing().publishedAudienceKeys
+        ))
+      );
+      allow create: if isAdmin() && isValidId(planId) && isValidSavingsProfitPlan(incoming()) &&
+        incoming().planCode == planId &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(planId) && isValidSavingsProfitPlan(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().planCode == existing().planCode &&
+        incoming().createdBy == existing().createdBy;
+      allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    function isValidFdrOffer(data) {
+      return data.keys().hasAll([
+          'offerCode', 'title', 'minDepositAmount', 'maxDepositAmount',
+          'durationValue', 'durationUnit', 'durationMonths',
+          'profitRateType', 'profitRatePercent', 'profitRateMin', 'profitRateMax',
+          'profitCalculationMethod', 'audienceType', 'publishedAudienceKeys',
+          'published', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'offerCode', 'title', 'description', 'minDepositAmount', 'maxDepositAmount',
+          'durationValue', 'durationUnit', 'durationMonths',
+          'profitRateType', 'profitRatePercent', 'profitRateMin', 'profitRateMax',
+          'profitCalculationMethod', 'startDate', 'endDate', 'termsAndConditions',
+          'bannerUrl', 'bannerStoragePath',
+          'audienceType', 'targetMemberIds', 'targetMemberUids', 'targetMemberCodes', 'targetMemberNames',
+          'targetGroupId', 'targetGroupName', 'publishedAudienceKeys',
+          'published', 'status', 'cancelReason',
+          'createdBy', 'createdByName', 'updatedBy', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.offerCode is string && data.offerCode.size() >= 3 && data.offerCode.size() <= 48 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 800)) &&
+        data.minDepositAmount is number && data.minDepositAmount > 0 && data.minDepositAmount <= 500000000 &&
+        data.maxDepositAmount is number && (data.maxDepositAmount == 0 || (data.maxDepositAmount >= data.minDepositAmount && data.maxDepositAmount <= 500000000)) &&
+        data.durationValue is int && data.durationValue >= 1 && data.durationValue <= 240 &&
+        data.durationUnit is string && data.durationUnit in ['MONTHS', 'YEARS'] &&
+        data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 240 &&
+        data.profitRateType is string && data.profitRateType in ['FIXED', 'RANGE'] &&
+        data.profitRatePercent is number && data.profitRatePercent > 0 && data.profitRatePercent <= 100 &&
+        data.profitRateMin is number && data.profitRateMin > 0 && data.profitRateMin <= 100 &&
+        data.profitRateMax is number && data.profitRateMax >= data.profitRateMin && data.profitRateMax <= 100 &&
+        data.profitCalculationMethod is string && data.profitCalculationMethod in ['SIMPLE', 'COMPOUND_YEARLY', 'COMPOUND_HALF_YEARLY', 'COMPOUND_QUARTERLY', 'COMPOUND_MONTHLY'] &&
+        (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 20)) &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
+        (!('termsAndConditions' in data) || (data.termsAndConditions is string && data.termsAndConditions.size() <= 1000)) &&
+        (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 200000)) &&
+        (!('bannerStoragePath' in data) || (data.bannerStoragePath is string && data.bannerStoragePath.size() <= 300)) &&
+        data.audienceType is string && data.audienceType in ['ALL', 'SELECTED_MEMBERS', 'SINGLE_MEMBER', 'GROUP'] &&
+        (!('targetMemberIds' in data) || (data.targetMemberIds is list && data.targetMemberIds.size() <= 250)) &&
+        (!('targetMemberUids' in data) || (data.targetMemberUids is list && data.targetMemberUids.size() <= 500)) &&
+        (!('targetMemberCodes' in data) || (data.targetMemberCodes is list && data.targetMemberCodes.size() <= 250)) &&
+        (!('targetMemberNames' in data) || (data.targetMemberNames is list && data.targetMemberNames.size() <= 250)) &&
+        (!('targetGroupId' in data) || (data.targetGroupId is string && data.targetGroupId.size() <= 64)) &&
+        (!('targetGroupName' in data) || (data.targetGroupName is string && data.targetGroupName.size() <= 100)) &&
+        data.publishedAudienceKeys is list && data.publishedAudienceKeys.size() <= 500 &&
+        data.published is bool &&
+        data.status is string && data.status in ['PUBLISHED', 'UNPUBLISHED', 'CANCELLED'] &&
+        (
+          (data.published == true && data.status == 'PUBLISHED') ||
+          (data.published == false && data.status in ['UNPUBLISHED', 'CANCELLED'] && data.publishedAudienceKeys.size() == 0)
+        ) &&
+        (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 300)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 100)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function canMemberViewFdrOffer(offerData) {
+      return isMemberHomepageEnabled() &&
+        offerData.published == true &&
+        offerData.status == 'PUBLISHED' &&
+        'publishedAudienceKeys' in offerData && (
+          'ALL' in offerData.publishedAudienceKeys ||
+          request.auth.uid in offerData.publishedAudienceKeys
+        );
+    }
+
+    function isValidFdrOfferInterest(data) {
+      return data.keys().hasAll([
+          'interestCode', 'offerId', 'offerCode', 'offerTitle',
+          'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'interestCode', 'offerId', 'offerCode', 'offerTitle',
+          'offerRateSummary', 'offerDurationMonths', 'offerProfitMethod',
+          'memberId', 'memberUserId', 'memberCode', 'memberName', 'memberPhone',
+          'intendedDepositAmount', 'memberNote', 'status', 'adminNote',
+          'openedFdrAccountNumber', 'reviewedBy', 'reviewedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.interestCode is string && data.interestCode.size() >= 3 && data.interestCode.size() <= 48 &&
+        data.offerId is string && data.offerId.size() >= 3 && data.offerId.size() <= 64 &&
+        data.offerCode is string && data.offerCode.size() >= 3 && data.offerCode.size() <= 48 &&
+        data.offerTitle is string && data.offerTitle.size() >= 2 && data.offerTitle.size() <= 120 &&
+        (!('offerRateSummary' in data) || (data.offerRateSummary is string && data.offerRateSummary.size() <= 60)) &&
+        (!('offerDurationMonths' in data) || (data.offerDurationMonths is int && data.offerDurationMonths >= 0 && data.offerDurationMonths <= 240)) &&
+        (!('offerProfitMethod' in data) || (data.offerProfitMethod is string && data.offerProfitMethod.size() <= 40)) &&
+        data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+        data.memberUserId is string && data.memberUserId.size() >= 1 && data.memberUserId.size() <= 128 &&
+        data.memberCode is string && data.memberCode.size() >= 1 && data.memberCode.size() <= 32 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+        (!('memberPhone' in data) || (data.memberPhone is string && data.memberPhone.size() <= 30)) &&
+        (!('intendedDepositAmount' in data) || (data.intendedDepositAmount is number && data.intendedDepositAmount >= 0 && data.intendedDepositAmount <= 500000000)) &&
+        (!('memberNote' in data) || (data.memberNote is string && data.memberNote.size() <= 400)) &&
+        data.status is string && data.status in ['PENDING', 'CONTACTED', 'APPROVED', 'REJECTED', 'CONVERTED'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('openedFdrAccountNumber' in data) || (data.openedFdrAccountNumber is string && data.openedFdrAccountNumber.size() <= 40)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() <= 100)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Admin-Managed FDR Offers (Admin full CRUD; members read ONLY when published & targeted)
+    match /fdr_offers/{offerId} {
+      allow get: if isSignedIn() && isValidId(offerId) && (
+        isAdmin() ||
+        canMemberViewFdrOffer(existing())
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (
+          'ALL' in existing().publishedAudienceKeys ||
+          request.auth.uid in existing().publishedAudienceKeys
+        ))
+      );
+      allow create: if isAdmin() && isValidId(offerId) && isValidFdrOffer(incoming()) &&
+        incoming().offerCode == offerId &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(offerId) && isValidFdrOffer(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().offerCode == existing().offerCode &&
+        incoming().createdBy == existing().createdBy;
+      allow delete: if isAdmin() && isValidId(offerId);
+    }
+
+    // Member Interest Inquiries on FDR Offers (Strictly separate from fdr_accounts)
+    match /fdr_offer_interests/{interestId} {
+      allow get: if isSignedIn() && isValidId(interestId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isMemberHomepageEnabled() && isValidId(interestId) &&
+        isValidFdrOfferInterest(incoming()) &&
+        incoming().interestCode == interestId &&
+        incoming().memberUserId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        (!('openedFdrAccountNumber' in incoming()) || incoming().openedFdrAccountNumber == '') &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId)) &&
+        get(/databases/$(database)/documents/members/$(incoming().memberId)).data.userId == request.auth.uid &&
+        get(/databases/$(database)/documents/members/$(incoming().memberId)).data.status == 'ACTIVE' &&
+        exists(/databases/$(database)/documents/fdr_offers/$(incoming().offerId)) &&
+        canMemberViewFdrOffer(get(/databases/$(database)/documents/fdr_offers/$(incoming().offerId)).data) &&
+        (
+          !('intendedDepositAmount' in incoming()) ||
+          incoming().intendedDepositAmount == 0 ||
+          (
+            incoming().intendedDepositAmount >= get(/databases/$(database)/documents/fdr_offers/$(incoming().offerId)).data.minDepositAmount &&
+            (
+              get(/databases/$(database)/documents/fdr_offers/$(incoming().offerId)).data.maxDepositAmount == 0 ||
+              incoming().intendedDepositAmount <= get(/databases/$(database)/documents/fdr_offers/$(incoming().offerId)).data.maxDepositAmount
+            )
+          )
+        );
+      allow update: if isAdmin() && isValidId(interestId) &&
+        isValidFdrOfferInterest(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().interestCode == existing().interestCode &&
+        incoming().offerId == existing().offerId &&
+        incoming().memberId == existing().memberId &&
+        incoming().memberUserId == existing().memberUserId;
+      allow delete: if isAdmin() && isValidId(interestId);
+    }
+
+    function isValidDirectThread(data) {
+      return data.keys().hasAll([
+          'threadCode', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'lastMessageText', 'lastSenderRole', 'lastSenderName', 'lastMessageAtIso',
+          'unreadForAdmin', 'unreadForMember', 'totalMessages', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'threadCode', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'memberPhone', 'memberPhotoUrl',
+          'lastMessageText', 'lastSenderRole', 'lastSenderName', 'lastMessageAtIso',
+          'unreadForAdmin', 'unreadForMember', 'adminLastReadAtIso', 'memberLastReadAtIso',
+          'totalMessages', 'createdAt', 'updatedAt'
+        ]) &&
+        data.threadCode is string && data.threadCode.size() >= 1 && data.threadCode.size() <= 128 &&
+        data.memberId is string && data.memberId == data.threadCode &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberCode is string && data.memberCode.size() <= 40 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+        (!('memberPhone' in data) || (data.memberPhone is string && data.memberPhone.size() <= 40)) &&
+        (!('memberPhotoUrl' in data) || (data.memberPhotoUrl is string && data.memberPhotoUrl.size() <= 500)) &&
+        data.lastMessageText is string && data.lastMessageText.size() <= 300 &&
+        data.lastSenderRole is string && data.lastSenderRole in ['ADMIN', 'MEMBER'] &&
+        data.lastSenderName is string && data.lastSenderName.size() <= 100 &&
+        data.lastMessageAtIso is string && data.lastMessageAtIso.size() <= 32 &&
+        data.unreadForAdmin is int && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 100000 &&
+        data.unreadForMember is int && data.unreadForMember >= 0 && data.unreadForMember <= 100000 &&
+        (!('adminLastReadAtIso' in data) || (data.adminLastReadAtIso is string && data.adminLastReadAtIso.size() <= 32)) &&
+        (!('memberLastReadAtIso' in data) || (data.memberLastReadAtIso is string && data.memberLastReadAtIso.size() <= 32)) &&
+        data.totalMessages is int && data.totalMessages >= 0 && data.totalMessages <= 1000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDirectMessage(data) {
+      return data.keys().hasAll([
+          'messageCode', 'threadId', 'memberId', 'memberUserId',
+          'senderUid', 'senderRole', 'senderName', 'text',
+          'sentDateTimeIso', 'readByAdmin', 'readByMember', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'messageCode', 'threadId', 'memberId', 'memberUserId',
+          'memberCode', 'memberName',
+          'senderUid', 'senderRole', 'senderName', 'text',
+          'sentDateTimeIso', 'readByAdmin', 'readByMember', 'readAtIso',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.messageCode is string && data.messageCode.size() >= 3 && data.messageCode.size() <= 48 &&
+        data.threadId is string && data.threadId.size() >= 1 && data.threadId.size() <= 128 &&
+        data.memberId is string && data.memberId == data.threadId &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        (!('memberCode' in data) || (data.memberCode is string && data.memberCode.size() <= 40)) &&
+        (!('memberName' in data) || (data.memberName is string && data.memberName.size() <= 120)) &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderRole is string && data.senderRole in ['ADMIN', 'MEMBER'] &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1500 &&
+        data.sentDateTimeIso is string && data.sentDateTimeIso.size() >= 8 && data.sentDateTimeIso.size() <= 32 &&
+        data.readByAdmin is bool &&
+        data.readByMember is bool &&
+        (!('readAtIso' in data) || (data.readAtIso is string && data.readAtIso.size() <= 32)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Two-Way Admin <-> Member Direct Chat Threads (1 deterministic thread per memberId)
+    match /direct_threads/{threadId} {
+      allow get: if isSignedIn() && isValidId(threadId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && (resource == null || existing().memberUserId == request.auth.uid))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(threadId) && isValidDirectThread(incoming()) &&
+        incoming().threadCode == threadId && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            incoming().memberUserId == request.auth.uid &&
+            incoming().lastSenderRole == 'MEMBER' &&
+            incoming().unreadForMember == 0 &&
+            incoming().unreadForAdmin >= 1 &&
+            exists(/databases/$(database)/documents/members/$(incoming().memberId)) &&
+            get(/databases/$(database)/documents/members/$(incoming().memberId)).data.userId == request.auth.uid &&
+            get(/databases/$(database)/documents/members/$(incoming().memberId)).data.status == 'ACTIVE'
+          )
+        );
+      allow update: if isSignedIn() && isValidId(threadId) && isValidDirectThread(incoming()) &&
+        incoming().threadCode == existing().threadCode &&
+        incoming().memberId == existing().memberId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            existing().memberUserId == request.auth.uid &&
+            incoming().memberUserId == existing().memberUserId &&
+            (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['unreadForMember', 'memberLastReadAtIso']) &&
+                incoming().unreadForMember == 0
+              ) ||
+              (
+                incoming().lastSenderRole == 'MEMBER' &&
+                incoming().unreadForMember == 0 &&
+                incoming().unreadForAdmin >= existing().unreadForAdmin &&
+                incoming().totalMessages == existing().totalMessages + 1
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(threadId);
+    }
+
+    // Two-Way Admin <-> Member Direct Chat Messages (Strictly isolated per member)
+    match /direct_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(messageId) && isValidDirectMessage(incoming()) && (
+        (
+          isAdmin() &&
+          incoming().senderRole == 'ADMIN' &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().readByAdmin == true
+        ) ||
+        (
+          isMemberHomepageEnabled() &&
+          incoming().senderRole == 'MEMBER' &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().memberUserId == request.auth.uid &&
+          incoming().readByMember == true &&
+          incoming().readByAdmin == false &&
+          exists(/databases/$(database)/documents/members/$(incoming().memberId)) &&
+          get(/databases/$(database)/documents/members/$(incoming().memberId)).data.userId == request.auth.uid &&
+          get(/databases/$(database)/documents/members/$(incoming().memberId)).data.status == 'ACTIVE'
+        )
+      );
+      allow update: if isSignedIn() && isValidId(messageId) && isValidDirectMessage(incoming()) &&
+        incoming().messageCode == existing().messageCode &&
+        incoming().threadId == existing().threadId &&
+        incoming().memberId == existing().memberId &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().senderRole == existing().senderRole &&
+        incoming().text == existing().text &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            isAdmin() &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin', 'readAtIso']) ||
+              (incoming().diff(existing()).affectedKeys().hasOnly(['memberUserId', 'updatedAt']) && existing().memberUserId == '')
+            )
+          ) ||
+          (
+            isMemberHomepageEnabled() &&
+            existing().memberUserId == request.auth.uid &&
+            incoming().memberUserId == existing().memberUserId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['readByMember', 'readAtIso']) &&
+            incoming().readByMember == true
+          )
+        );
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    function isValidCallSession(data) {
+      return data.keys().hasAll([
+          'callCode', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'callerUid', 'callerRole', 'callerName', 'calleeRole',
+          'callType', 'status', 'startedAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'callCode', 'memberId', 'memberUserId', 'memberCode', 'memberName',
+          'callerUid', 'callerRole', 'callerName', 'calleeUid', 'calleeRole', 'calleeName',
+          'callType', 'status', 'offerSdp', 'offerType', 'answerSdp', 'answerType',
+          'startedAtIso', 'connectedAtIso', 'endedAtIso', 'durationSeconds', 'endReason',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.callCode is string && data.callCode.size() >= 4 && data.callCode.size() <= 48 &&
+        isValidId(data.memberId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.memberCode is string && data.memberCode.size() <= 40 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+        data.callerUid is string && data.callerUid.size() >= 1 && data.callerUid.size() <= 128 &&
+        data.callerRole is string && data.callerRole in ['ADMIN', 'MEMBER'] &&
+        data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 100 &&
+        (!('calleeUid' in data) || (data.calleeUid is string && data.calleeUid.size() <= 128)) &&
+        data.calleeRole is string && data.calleeRole in ['SUPER_ADMIN', 'MEMBER'] &&
+        (!('calleeName' in data) || (data.calleeName is string && data.calleeName.size() <= 100)) &&
+        data.callType is string && data.callType in ['AUDIO', 'VIDEO'] &&
+        data.status is string && data.status in ['RINGING', 'ACTIVE', 'ENDED', 'REJECTED', 'MISSED', 'CANCELLED'] &&
+        (!('offerSdp' in data) || (data.offerSdp is string && data.offerSdp.size() <= 40000)) &&
+        (!('offerType' in data) || (data.offerType is string && data.offerType.size() <= 24)) &&
+        (!('answerSdp' in data) || (data.answerSdp is string && data.answerSdp.size() <= 40000)) &&
+        (!('answerType' in data) || (data.answerType is string && data.answerType.size() <= 24)) &&
+        data.startedAtIso is string && data.startedAtIso.size() >= 8 && data.startedAtIso.size() <= 32 &&
+        (!('connectedAtIso' in data) || (data.connectedAtIso is string && data.connectedAtIso.size() <= 32)) &&
+        (!('endedAtIso' in data) || (data.endedAtIso is string && data.endedAtIso.size() <= 32)) &&
+        (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400)) &&
+        (!('endReason' in data) || (data.endReason is string && data.endReason.size() <= 120)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCallIceCandidate(data) {
+      return data.keys().hasAll([
+          'callId', 'memberUserId', 'senderUid', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'callId', 'memberUserId', 'senderUid', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt'
+        ]) &&
+        isValidId(data.callId) &&
+        data.memberUserId is string && data.memberUserId.size() <= 128 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.sdpMid is string && data.sdpMid.size() <= 64 &&
+        data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 32 &&
+        data.candidate is string && data.candidate.size() >= 1 && data.candidate.size() <= 2000 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // Online WebRTC Audio/Video Call Signaling & History (Strictly isolated to Super Admin <-> participating Member)
+    match /call_sessions/{callId} {
+      allow get: if isSignedIn() && isValidId(callId) && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isMemberHomepageEnabled() && existing().memberUserId == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isValidId(callId) && isValidCallSession(incoming()) &&
+        incoming().callCode == callId &&
+        incoming().callerUid == request.auth.uid &&
+        incoming().status == 'RINGING' &&
+        ('offerSdp' in incoming() && incoming().offerSdp is string && incoming().offerSdp.size() >= 10) &&
+        (!('answerSdp' in incoming()) || incoming().answerSdp == '') && (
+          (
+            isAdmin() &&
+            incoming().callerRole == 'ADMIN' &&
+            incoming().calleeRole == 'MEMBER' &&
+            exists(/databases/$(database)/documents/members/$(incoming().memberId))
+          ) ||
+          (
+            isOnlineCallAllowed() &&
+            incoming().callerRole == 'MEMBER' &&
+            incoming().calleeRole == 'SUPER_ADMIN' &&
+            incoming().memberUserId == request.auth.uid &&
+            exists(/databases/$(database)/documents/members/$(incoming().memberId)) &&
+            get(/databases/$(database)/documents/members/$(incoming().memberId)).data.userId == request.auth.uid &&
+            get(/databases/$(database)/documents/members/$(incoming().memberId)).data.status == 'ACTIVE'
+          )
+        );
+      allow update: if isSignedIn() && isValidId(callId) && isValidCallSession(incoming()) &&
+        incoming().callCode == existing().callCode &&
+        incoming().memberId == existing().memberId &&
+        incoming().callerUid == existing().callerUid &&
+        incoming().callerRole == existing().callerRole &&
+        incoming().calleeRole == existing().calleeRole &&
+        incoming().callType == existing().callType &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            existing().memberUserId == request.auth.uid &&
+            incoming().memberUserId == existing().memberUserId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'answerSdp', 'answerType', 'status',
+              'connectedAtIso', 'endedAtIso', 'durationSeconds', 'endReason', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(callId);
+
+      match /caller_candidates/{candId} {
+        allow get: if isSignedIn() && isValidId(candId) && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            exists(/databases/$(database)/documents/call_sessions/$(callId)) &&
+            get(/databases/$(database)/documents/call_sessions/$(callId)).data.memberUserId == request.auth.uid
+          )
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            exists(/databases/$(database)/documents/call_sessions/$(callId)) &&
+            get(/databases/$(database)/documents/call_sessions/$(callId)).data.memberUserId == request.auth.uid
+          )
+        );
+        allow create: if isSignedIn() && isValidId(candId) && isValidCallIceCandidate(incoming()) &&
+          incoming().callId == callId &&
+          incoming().senderUid == request.auth.uid && (
+            isAdmin() ||
+            (
+              isMemberHomepageEnabled() &&
+              incoming().memberUserId == request.auth.uid &&
+              exists(/databases/$(database)/documents/call_sessions/$(callId)) &&
+              get(/databases/$(database)/documents/call_sessions/$(callId)).data.memberUserId == request.auth.uid
+            )
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(candId);
+      }
+
+      match /callee_candidates/{candId} {
+        allow get: if isSignedIn() && isValidId(candId) && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            exists(/databases/$(database)/documents/call_sessions/$(callId)) &&
+            get(/databases/$(database)/documents/call_sessions/$(callId)).data.memberUserId == request.auth.uid
+          )
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          (
+            isMemberHomepageEnabled() &&
+            exists(/databases/$(database)/documents/call_sessions/$(callId)) &&
+            get(/databases/$(database)/documents/call_sessions/$(callId)).data.memberUserId == request.auth.uid
+          )
+        );
+        allow create: if isSignedIn() && isValidId(candId) && isValidCallIceCandidate(incoming()) &&
+          incoming().callId == callId &&
+          incoming().senderUid == request.auth.uid && (
+            isAdmin() ||
+            (
+              isMemberHomepageEnabled() &&
+              incoming().memberUserId == request.auth.uid &&
+              exists(/databases/$(database)/documents/call_sessions/$(callId)) &&
+              get(/databases/$(database)/documents/call_sessions/$(callId)).data.memberUserId == request.auth.uid
+            )
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(candId);
+      }
+    }
+
+    function isValidAdminPrivateNotificationConfig(data) {
+      return data.keys().hasAll([
+          'adminNotificationPhone', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'adminNotificationPhone', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.adminNotificationPhone is string && data.adminNotificationPhone.size() <= 30 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Strictly Admin-Only Private Notification Config (Admin Notification Phone Number stays invisible to Members)
+    match /admin_private_config/{configId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && configId == 'notifications' &&
+        isValidAdminPrivateNotificationConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid;
+      allow update: if isAdmin() && configId == 'notifications' &&
+        isValidAdminPrivateNotificationConfig(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    function isValidAdminAlertLog(data) {
+      return data.keys().hasAll([
+          'alertId', 'transactionId', 'entityDocId', 'memberName', 'memberCode',
+          'transactionType', 'amount', 'dateTimeText', 'channel', 'status',
+          'smsAttempted', 'needsOnlineDispatch', 'errorMessage', 'recipientPhoneMasked',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'alertId', 'transactionId', 'entityDocId', 'memberName', 'memberCode',
+          'transactionType', 'amount', 'dateTimeText', 'channel', 'status',
+          'smsAttempted', 'needsOnlineDispatch', 'errorMessage', 'recipientPhoneMasked',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.alertId is string && data.alertId.size() >= 2 && data.alertId.size() <= 120 &&
+        data.transactionId is string && data.transactionId.size() >= 2 && data.transactionId.size() <= 120 &&
+        data.entityDocId is string && data.entityDocId.size() <= 120 &&
+        data.memberName is string && data.memberName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() <= 40 &&
+        data.transactionType is string && data.transactionType in ['SAVINGS_DEPOSIT', 'SAVINGS_WITHDRAWAL', 'LOAN'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 500000000 &&
+        data.dateTimeText is string && data.dateTimeText.size() <= 60 &&
+        data.channel is string && data.channel in ['ONLINE_FCM', 'OFFLINE_SMS'] &&
+        data.status is string && data.status in [
+          'SENT_ONLINE', 'PENDING_ONLINE', 'SENDING_SMS', 'SENT_SMS',
+          'DELIVERED_SMS', 'PENDING_SMS', 'FAILED_SMS', 'FAILED_ONLINE', 'SKIPPED_DISABLED'
+        ] &&
+        data.smsAttempted is bool &&
+        data.needsOnlineDispatch is bool &&
+        data.errorMessage is string && data.errorMessage.size() <= 300 &&
+        data.recipientPhoneMasked is string && data.recipientPhoneMasked.size() <= 30 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Strictly Admin-Only Transaction Alert Logs (History / Pending / Failed)
+    match /admin_alert_logs/{alertId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(alertId) && isValidAdminAlertLog(incoming());
+      allow update: if isAdmin() && isValidId(alertId) && isValidAdminAlertLog(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().transactionId == existing().transactionId;
+      allow delete: if isAdmin() && isValidId(alertId);
+    }
+  }
+}
