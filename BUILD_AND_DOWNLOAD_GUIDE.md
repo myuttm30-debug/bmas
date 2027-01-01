@@ -21,7 +21,7 @@
 ## OPTION 2: Download PC App (`.exe`) — Windows Build Required
 - ডেস্কটপ সোর্স কোড: `/desktop/` (Electron + React + TypeScript + Firebase Web SDK — কোনো Android Emulator লাগে না)
 - বর্তমান স্ট্যাটাস: এই Linux ক্লাউড কনটেইনারে Windows NSIS / Wine টুলস না থাকায় বাস্তব `.exe` ফাইল এখানে জেনারেট করা যায় না (তাই কোনো ভুয়া `PC_DOWNLOAD/BMAS-PC-Setup.exe` রাখা হয়নি)।
-- ডেস্কটপ অ্যাপের বিল্ড ব্লকারগুলো (`desktop/src/lib/calculations.d.mts` এবং `desktop/build/icon.png`) ঠিক করা হয়েছে এবং ইউনিট টেস্ট (৬/৬) পাস করেছে।
+- ডেস্কটপ অ্যাপের বিল্ড ব্লকারগুলো (`desktop/src/lib/calculations.d.mts` এবং `desktop/build/icon.png`) ঠিক করা হয়েছে এবং ইউনিট টেস্ট (১৪/১৪) পাস করেছে।
 - **GitHub Actions থেকে আসল `.exe` ডাউনলোড (সুপারিশকৃত)**:
   1. এই প্রজেক্টটি GitHub-এ Push/Sync করুন।
   2. GitHub রিপোজিটরির **Actions → Build Mobile APK and Windows PC Installer** ওয়ার্কফ্লো রান করুন।
@@ -31,3 +31,14 @@
   ./scripts/build-pc-windows.ps1
   ```
   আউটপুট তৈরি হবে: `PC_DOWNLOAD/BMAS-PC-Setup.exe`
+
+---
+
+## Windows PC Google Sign-In (System Browser + PKCE) সেটআপ
+PC অ্যাপে এমবেডেড WebView ছাড়া সিস্টেম ব্রাউজার এবং নিরাপদ loopback OAuth (`127.0.0.1` + PKCE `S256`) ব্যবহার করা হয়েছে। বর্তমানে `app/google-services.json`-এ শুধু Android ও Web OAuth client আছে; কোনো **Desktop app** OAuth client নেই।
+
+1. Google Cloud Console (`gen-lang-client-0960187539`) → **APIs & Services → Credentials → Create Credentials → OAuth client ID**।
+2. **Application type**: `Desktop app` সিলেক্ট করুন (Web application নয়)।
+3. **OAuth consent screen**-এ `openid`, `email`, `profile` স্কোপ যুক্ত রাখুন (Testing মোডে থাকলে ব্যবহারকারীদের টেস্ট ইউজার হিসেবে যোগ করুন)।
+4. তৈরি হওয়া **Client ID** (এবং Google দিলে **Client Secret**) PC অ্যাপের লগইন স্ক্রিনের **Auth / OAuth সেটিং** অংশে দিন (অথবা এনভায়রনমেন্ট ভ্যারিয়েবল `BMAS_GOOGLE_CLIENT_ID` ও `BMAS_GOOGLE_CLIENT_SECRET` সেট করুন)।
+5. Firebase Console → **Authentication → Sign-in method → Google** সক্রিয় আছে কি না নিশ্চিত করুন। `127.0.0.1` loopback redirect URI Google **Desktop app** client-এ স্বয়ংক্রিয়ভাবে অনুমোদিত থাকে।

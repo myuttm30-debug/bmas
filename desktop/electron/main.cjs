@@ -4,6 +4,37 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require("electron")
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const {
+  createGoogleDesktopOAuthController,
+  resolveOAuthConfig,
+  saveStoredOAuthConfig
+} = require("./googleOAuth.cjs");
+
+const oauthController = createGoogleDesktopOAuthController();
+
+function getOAuthConfigPath() {
+  return path.join(app.getPath("userData"), "oauth-config.json");
+}
+
+function getOAuthDefaultsPath() {
+  return path.join(__dirname, "oauth-defaults.json");
+}
+
+function restoreAndFocusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  if (!mainWindow.isVisible()) {
+    mainWindow.show();
+  }
+  mainWindow.focus();
+  // Ensure the window rises above the browser on Windows 10/11 briefly without staying pinned.
+  if (process.platform === "win32") {
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.setAlwaysOnTop(false);
+  }
+}
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -75,27 +106,8 @@ async function createMainWindow() {
     }
   });
 
-  // Allow Firebase Auth Google Sign-In popup windows while opening general external links in Windows default browser.
+  // Never allow Google OAuth inside an embedded Electron WebView; always open external URLs in the system default browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (
-      url.startsWith("https://accounts.google.com/") ||
-      url.startsWith("https://gen-lang-client-0960187539.firebaseapp.com/") ||
-      url.startsWith("http://localhost:")
-    ) {
-      return {
-        action: "allow",
-        overrideBrowserWindowOptions: {
-          width: 520,
-          height: 680,
-          autoHideMenuBar: true,
-          webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true
-          }
-        }
-      };
-    }
     if (url.startsWith("https://") || url.startsWith("http://")) {
       shell.openExternal(url);
     }
@@ -177,6 +189,64 @@ ipcMain.handle("desktop:open-external", async (_event, url) => {
   return { ok: false };
 });
 
+ipcMain.handle("desktop:get-oauth-config", () => {
+  const cfg = resolveOAuthConfig({
+    configPath: getOAuthConfigPath(),
+    defaultsPath: getOAuthDefaultsPath()
+  });
+  return {
+    configured: cfg.configured,
+    clientId: cfg.clientId,
+    hasClientSecret: cfg.hasClientSecret,
+    source: cfg.source
+  };
+});
+
+ipcMain.handle("desktop:save-oauth-config", (_event, payload) => {
+  try {
+    const configPath = getOAuthConfigPath();
+    const incomingSecret = typeof payload?.clientSecret === "string" ? payload.clientSecret.trim() : "";
+    const existing = resolveOAuthConfig({ configPath, env: {} });
+    const nextSecret = incomingSecret || existing.clientSecret || "";
+    const saved = saveStoredOAuthConfig(configPath, {
+      clientId: payload?.clientId ?? "",
+      clientSecret: nextSecret
+    });
+    return { ok: true, ...saved };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "OAuth কনফিগারেশন সংরক্ষণ করা যায়নি।"
+    };
+  }
+});
+
+ipcMain.handle("desktop:google-sign-in", async () => {
+  const cfg = resolveOAuthConfig({
+    configPath: getOAuthConfigPath(),
+    defaultsPath: getOAuthDefaultsPath()
+  });
+  try {
+    const tokens = await oauthController.startSignIn({
+      clientId: cfg.clientId,
+      clientSecret: cfg.clientSecret,
+      openExternal: (authUrl) => shell.openExternal(authUrl),
+      onCompleteFocus: () => restoreAndFocusMainWindow()
+    });
+    return { ok: true, idToken: tokens.idToken, accessToken: tokens.accessToken };
+  } catch (err) {
+    return {
+      ok: false,
+      code: err && typeof err === "object" && "code" in err ? String(err.code) : "OAUTH_FAILED",
+      error: err instanceof Error ? err.message : "Google সাইন-ইন ব্যর্থ হয়েছে।"
+    };
+  }
+});
+
+ipcMain.handle("desktop:google-sign-in-cancel", () => {
+  return { ok: oauthController.cancelActiveFlow("CANCELLED") };
+});
+
 app.whenReady().then(async () => {
   await createMainWindow();
   app.on("activate", async () => {
@@ -187,6 +257,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
+  oauthController.cancelActiveFlow("CANCELLED");
   if (localServer) {
     localServer.close();
     localServer = null;

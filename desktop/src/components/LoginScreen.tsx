@@ -1,6 +1,7 @@
-import React, { useState } from "react";
-import { KeyRound, LogIn, ShieldCheck, Settings2, Users } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { KeyRound, Loader2, LogIn, ShieldCheck, Settings2, Users, X } from "lucide-react";
 import {
+  cancelDesktopGoogleSignIn,
   loginWithEmailPassword,
   loginWithGoogle,
   loginWithUsernamePassword,
@@ -19,24 +20,81 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onToast }) => {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [showForgot, setShowForgot] = useState(false);
   const [forgotName, setForgotName] = useState("");
   const [forgotNote, setForgotNote] = useState("");
   const [showBackendConfig, setShowBackendConfig] = useState(false);
   const [backendUrlInput, setBackendUrlInput] = useState(() => getAuthBackendUrl());
+  const [oauthConfigured, setOauthConfigured] = useState<boolean | null>(null);
+  const [oauthClientIdInput, setOauthClientIdInput] = useState("");
+  const [oauthClientSecretInput, setOauthClientSecretInput] = useState("");
+  const [hasStoredSecret, setHasStoredSecret] = useState(false);
+
+  const isElectronDesktop = Boolean(window.bmasDesktop?.googleSignIn);
+
+  useEffect(() => {
+    let active = true;
+    if (!window.bmasDesktop?.getOAuthConfig) return;
+    window.bmasDesktop
+      .getOAuthConfig()
+      .then((cfg) => {
+        if (!active) return;
+        setOauthConfigured(cfg.configured);
+        setOauthClientIdInput(cfg.clientId || "");
+        setHasStoredSecret(cfg.hasClientSecret);
+      })
+      .catch(() => {
+        if (active) setOauthConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleGoogleLogin() {
     setErrorMsg("");
-    setLoading(true);
+    setGoogleLoading(true);
     try {
       await loginWithGoogle();
       onToast("Google অ্যাকাউন্টে সফলভাবে লগইন হয়েছে।");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Google সাইন-ইন ব্যর্থ হয়েছে।");
+      const code = err && typeof err === "object" && "code" in err ? String((err as { code?: string }).code) : "";
+      const message = err instanceof Error ? err.message : "Google সাইন-ইন ব্যর্থ হয়েছে।";
+      if (code === "OAUTH_SUPERSEDED") {
+        return;
+      }
+      if (code === "OAUTH_NOT_CONFIGURED") {
+        setShowBackendConfig(true);
+      }
+      setErrorMsg(message);
     } finally {
-      setLoading(false);
+      setGoogleLoading(false);
     }
+  }
+
+  async function handleCancelGoogleLogin() {
+    await cancelDesktopGoogleSignIn();
+    setGoogleLoading(false);
+    setErrorMsg("Google সাইন-ইন বাতিল করা হয়েছে।");
+  }
+
+  async function handleSaveOAuthConfig() {
+    if (!window.bmasDesktop?.saveOAuthConfig) return;
+    setErrorMsg("");
+    const res = await window.bmasDesktop.saveOAuthConfig({
+      clientId: oauthClientIdInput,
+      clientSecret: oauthClientSecretInput
+    });
+    if (!res.ok) {
+      setErrorMsg(res.error || "Google OAuth সেটিং সংরক্ষণ করা যায়নি।");
+      return;
+    }
+    setOauthConfigured(Boolean(res.configured));
+    setHasStoredSecret(Boolean(res.hasClientSecret));
+    setOauthClientSecretInput("");
+    onToast("Google Desktop OAuth কনফিগারেশন সংরক্ষণ করা হয়েছে।");
   }
 
   async function handleCredentialLogin(e: React.FormEvent) {
@@ -148,13 +206,57 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onToast }) => {
           <button
             type="button"
             className="btn btn-primary"
-            style={{ width: "100%", padding: "11px 14px", marginBottom: 14 }}
-            disabled={loading}
+            style={{ width: "100%", padding: "11px 14px", marginBottom: googleLoading ? 8 : 14 }}
+            disabled={loading || googleLoading}
             onClick={handleGoogleLogin}
           >
-            <LogIn size={16} />
-            Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন
+            {googleLoading ? <Loader2 size={16} className="spin" /> : <LogIn size={16} />}
+            {googleLoading
+              ? "ব্রাউজারে Google সাইন-ইন অপেক্ষা করছে..."
+              : "Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন"}
           </button>
+
+          {googleLoading && isElectronDesktop && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                padding: "9px 12px",
+                marginBottom: 14,
+                borderRadius: 10,
+                background: "var(--primary-soft)",
+                color: "var(--primary-dark)",
+                fontSize: 12.5
+              }}
+            >
+              <span>সিস্টেম ব্রাউজার খুলেছে — লগইন শেষ হলে অ্যাপে ফিরে আসবে।</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleCancelGoogleLogin}
+              >
+                <X size={13} /> বাতিল
+              </button>
+            </div>
+          )}
+
+          {isElectronDesktop && oauthConfigured === false && !googleLoading && (
+            <div
+              style={{
+                background: "var(--warning-soft)",
+                color: "var(--warning)",
+                padding: "8px 11px",
+                borderRadius: 10,
+                fontSize: 12,
+                marginBottom: 12,
+                fontWeight: 600
+              }}
+            >
+              PC-তে Google সাইন-ইন চালু করতে নিচের <strong>Auth / OAuth সেটিং</strong> থেকে Desktop OAuth Client ID দিন।
+            </div>
+          )}
 
           <div
             style={{
@@ -247,7 +349,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onToast }) => {
               style={{ border: 0, background: "transparent", color: "var(--text-muted)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
               onClick={() => setShowBackendConfig((v) => !v)}
             >
-              <Settings2 size={13} /> Auth সার্ভার সেটিং
+              <Settings2 size={13} /> Auth / OAuth সেটিং
             </button>
           </div>
 
@@ -274,7 +376,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onToast }) => {
           )}
 
           {showBackendConfig && (
-            <div style={{ marginTop: 14, padding: 12, background: "var(--surface-alt)", borderRadius: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ marginTop: 14, padding: 12, background: "var(--surface-alt)", borderRadius: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+              {isElectronDesktop && (
+                <>
+                  <div style={{ fontWeight: 700, fontSize: 12.5 }}>Google Desktop OAuth সেটিং (System Browser)</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.5 }}>
+                    Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID → Application type: <strong>Desktop app</strong>
+                  </div>
+                  <input
+                    className="input"
+                    value={oauthClientIdInput}
+                    onChange={(e) => setOauthClientIdInput(e.target.value)}
+                    placeholder="123456789-xxxx.apps.googleusercontent.com"
+                  />
+                  <input
+                    className="input"
+                    type="password"
+                    value={oauthClientSecretInput}
+                    onChange={(e) => setOauthClientSecretInput(e.target.value)}
+                    placeholder={hasStoredSecret ? "Client Secret সংরক্ষিত আছে (পরিবর্তন করতে লিখুন)" : "Client Secret (Google Desktop app দিলে লিখুন)"}
+                  />
+                  <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveOAuthConfig}>
+                    OAuth সেটিং সংরক্ষণ করুন
+                  </button>
+                  <div style={{ height: 1, background: "var(--border)" }} />
+                </>
+              )}
               <div style={{ fontWeight: 700, fontSize: 12.5 }}>Cloud Functions URL (authApi)</div>
               <input
                 className="input"
@@ -283,7 +410,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onToast }) => {
                 placeholder="https://asia-south1-gen-lang-client-0960187539.cloudfunctions.net/authApi"
               />
               <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveBackendUrl}>
-                সংরক্ষণ করুন
+                সার্ভার URL সংরক্ষণ করুন
               </button>
             </div>
           )}

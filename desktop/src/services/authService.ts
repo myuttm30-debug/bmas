@@ -1,4 +1,6 @@
 import {
+  GoogleAuthProvider,
+  signInWithCredential,
   signInWithPopup,
   signInWithCustomToken,
   signInWithEmailAndPassword,
@@ -13,9 +15,32 @@ import type { AuthSessionState, UserRole } from "../types/society";
 export const PRIMARY_ADMIN_EMAIL = "ahadsiren@gmail.com";
 export const REVOKED_LEGACY_ADMIN_EMAIL = "myuttm3.0@gmail.com";
 
+export async function cancelDesktopGoogleSignIn(): Promise<void> {
+  if (window.bmasDesktop?.cancelGoogleSignIn) {
+    await window.bmasDesktop.cancelGoogleSignIn().catch(() => {});
+  }
+}
+
 export async function loginWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  const user = result.user;
+  let user: User;
+
+  if (window.bmasDesktop?.googleSignIn) {
+    // Electron Windows desktop app: strictly use system browser loopback OAuth 2.0 + PKCE (never embedded WebView).
+    const res = await window.bmasDesktop.googleSignIn();
+    if (!res.ok || !res.idToken) {
+      const err = new Error(res.error || "Google সাইন-ইন সম্পন্ন করা যায়নি।") as Error & { code?: string };
+      err.code = res.code;
+      throw err;
+    }
+    const credential = GoogleAuthProvider.credential(res.idToken, res.accessToken || undefined);
+    const signedIn = await signInWithCredential(auth, credential);
+    user = signedIn.user;
+  } else {
+    // Standard browser fallback when running the web bundle outside Electron.
+    const result = await signInWithPopup(auth, googleProvider);
+    user = result.user;
+  }
+
   const email = (user.email || "").trim().toLowerCase();
 
   if (email !== PRIMARY_ADMIN_EMAIL) {
@@ -32,6 +57,7 @@ export async function loginWithGoogle(): Promise<User> {
           },
           body: JSON.stringify({})
         });
+        await user.getIdToken(true);
       } catch {
         // Non-fatal: Firestore direct claim/rules still handle verified member email matching
       }
